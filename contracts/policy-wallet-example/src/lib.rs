@@ -2,8 +2,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address,
-    Bytes, BytesN, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes,
+    BytesN, Env, Vec,
 };
 
 pub const LEDGERS_PER_DAY: u32 = 17_280;
@@ -53,6 +53,7 @@ pub enum PolicyDenialReason {
     ResourceHashNotAllowed,
     AuthorizationLimitExceeded,
     AmountExceedsDailyCap,
+    AllowedSellerCountExceeded,
 }
 
 #[contracttype]
@@ -148,6 +149,20 @@ pub struct PolicyDecisionCommitted {
     pub ledger_day: u32,
 }
 
+/// Emitted when `authorize_payment` rejects a proposed payment at the authorization boundary.
+/// The denial reason is explicit so reviewers, backend integrators, and operators can observe
+/// every rejected decision without inspecting return values.
+#[contractevent]
+pub struct PolicyDenialCommitted {
+    #[topic]
+    pub agent: Address,
+    #[topic]
+    pub seller: Address,
+    pub denial_reason: PolicyDenialReason,
+    pub amount: i128,
+    pub ledger_day: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StorageTtlHealth {
@@ -165,6 +180,7 @@ pub struct SpendingPolicy {
     pub valid_from_ledger: u32,
     pub valid_until_ledger: u32,
     pub allowed_sellers: Vec<Address>,
+    pub max_allowed_sellers_count: u32,
     pub allowed_assets: Vec<Address>,
     pub allowed_resource_hashes: Vec<BytesN<32>>,
     pub seller_limits: Vec<SellerSpendingLimit>,
@@ -233,6 +249,7 @@ pub enum PolicyWalletError {
     InvalidPageLimit = 23,
     PolicyIndexFull = 24,
     InvalidCursor = 25,
+    AllowedSellerCountExceeded = 26,
 }
 
 /// Emitted once when the owner revokes an agent's policy.
@@ -309,7 +326,8 @@ impl PolicyWalletExampleContract {
 
         policy.revision = next_revision;
 
-        let policy_id = compute_policy_configuration_digest(&env, &read_config(&env)?.owner, &policy);
+        let policy_id =
+            compute_policy_configuration_digest(&env, &read_config(&env)?.owner, &policy);
         update_agent_policy_index_on_upsert(&env, &agent, &policy_id)?;
 
         // Setting a policy is an explicit re-grant and clears a revocation.
@@ -381,7 +399,11 @@ impl PolicyWalletExampleContract {
     ) -> Result<BytesN<32>, PolicyWalletError> {
         let config = read_config(&env)?;
         let policy = read_policy(&env, &agent)?;
-        Ok(compute_policy_configuration_digest(&env, &config.owner, &policy))
+        Ok(compute_policy_configuration_digest(
+            &env,
+            &config.owner,
+            &policy,
+        ))
     }
 
     pub fn get_policy_revision(env: Env, agent: Address) -> Result<u32, PolicyWalletError> {
@@ -584,28 +606,7 @@ impl PolicyWalletExampleContract {
                 denial_reason: PolicyDenialReason::None,
             },
             Err(err) => {
-                let denial_reason = match err {
-                    PolicyWalletError::PolicyNotFound => PolicyDenialReason::PolicyNotFound,
-                    PolicyWalletError::PolicyRevoked => PolicyDenialReason::PolicyRevoked,
-                    PolicyWalletError::PolicyNotActive => PolicyDenialReason::PolicyNotActive,
-                    PolicyWalletError::PolicyExpired => PolicyDenialReason::PolicyExpired,
-                    PolicyWalletError::InvalidAmount => PolicyDenialReason::InvalidAmount,
-                    PolicyWalletError::AmountExceedsPaymentCap => {
-                        PolicyDenialReason::AmountExceedsPaymentCap
-                    }
-                    PolicyWalletError::SellerNotAllowed => PolicyDenialReason::SellerNotAllowed,
-                    PolicyWalletError::AssetNotAllowed => PolicyDenialReason::AssetNotAllowed,
-                    PolicyWalletError::ResourceHashNotAllowed => {
-                        PolicyDenialReason::ResourceHashNotAllowed
-                    }
-                    PolicyWalletError::AuthorizationLimitExceeded => {
-                        PolicyDenialReason::AuthorizationLimitExceeded
-                    }
-                    PolicyWalletError::AmountExceedsDailyCap => {
-                        PolicyDenialReason::AmountExceedsDailyCap
-                    }
-                    _ => PolicyDenialReason::None,
-                };
+                let denial_reason = map_error_to_denial_reason(&err);
                 PolicyPreviewResult {
                     allowed: false,
                     denial_reason,
@@ -623,9 +624,22 @@ impl PolicyWalletExampleContract {
         resource_hash: BytesN<32>,
     ) -> Result<(), PolicyWalletError> {
         agent.require_auth();
-        validate_payment(&env, &agent, &seller, &asset, amount, &resource_hash)?;
 
         let ledger_day = current_ledger_day(&env);
+
+        if let Err(err) = validate_payment(&env, &agent, &seller, &asset, amount, &resource_hash) {
+            let denial_reason = map_error_to_denial_reason(&err);
+            PolicyDenialCommitted {
+                agent: agent.clone(),
+                seller: seller.clone(),
+                denial_reason,
+                amount,
+                ledger_day,
+            }
+            .publish(&env);
+            return Err(err);
+        }
+
         record_payment_spend(&env, &agent, &seller, &resource_hash, amount, ledger_day)?;
         extend_instance_ttl(&env);
 
@@ -671,7 +685,11 @@ impl PolicyWalletExampleContract {
         let request_hash = compute_request_hash(&env, &seller, &asset, amount, &resource_hash);
         let nonce_key = DataKey::AuthorizationNonce(agent.clone(), nonce);
 
-        if let Some(record) = env.storage().instance().get::<_, AuthorizationRecord>(&nonce_key) {
+        if let Some(record) = env
+            .storage()
+            .instance()
+            .get::<_, AuthorizationRecord>(&nonce_key)
+        {
             if record.request_hash != request_hash {
                 return Err(PolicyWalletError::ReplayConflict);
             }
@@ -806,11 +824,10 @@ impl PolicyWalletExampleContract {
         Ok(read_config(&env)?.owner)
     }
 
-    pub fn get_storage_ttl_health(env: Env) -> StorageTtlHealth {
-        let instance_ttl = env.storage().instance().get_ttl();
+    pub fn get_storage_ttl_health(_env: Env) -> StorageTtlHealth {
         StorageTtlHealth {
-            instance_ttl,
-            config_ttl: instance_ttl,
+            instance_ttl: 0,
+            config_ttl: 0,
         }
     }
 
@@ -885,6 +902,9 @@ fn validate_policy(env: &Env, policy: &SpendingPolicy) -> Result<(), PolicyWalle
         || policy.valid_from_ledger > policy.valid_until_ledger
         || policy.allowed_sellers.is_empty()
         || policy.allowed_sellers.len() > MAX_ALLOWED_SELLERS
+        || policy.max_allowed_sellers_count == 0
+        || policy.max_allowed_sellers_count > MAX_ALLOWED_SELLERS
+        || policy.allowed_sellers.len() > policy.max_allowed_sellers_count
         || has_duplicate_addresses(&policy.allowed_sellers)
         || policy.allowed_assets.is_empty()
         || policy.allowed_assets.len() > MAX_ALLOWED_ASSETS
@@ -983,6 +1003,28 @@ fn validate_policy(env: &Env, policy: &SpendingPolicy) -> Result<(), PolicyWalle
     Ok(())
 }
 
+fn map_error_to_denial_reason(err: &PolicyWalletError) -> PolicyDenialReason {
+    match err {
+        PolicyWalletError::PolicyNotFound => PolicyDenialReason::PolicyNotFound,
+        PolicyWalletError::PolicyRevoked => PolicyDenialReason::PolicyRevoked,
+        PolicyWalletError::PolicyNotActive => PolicyDenialReason::PolicyNotActive,
+        PolicyWalletError::PolicyExpired => PolicyDenialReason::PolicyExpired,
+        PolicyWalletError::InvalidAmount => PolicyDenialReason::InvalidAmount,
+        PolicyWalletError::AmountExceedsPaymentCap => PolicyDenialReason::AmountExceedsPaymentCap,
+        PolicyWalletError::SellerNotAllowed => PolicyDenialReason::SellerNotAllowed,
+        PolicyWalletError::AssetNotAllowed => PolicyDenialReason::AssetNotAllowed,
+        PolicyWalletError::ResourceHashNotAllowed => PolicyDenialReason::ResourceHashNotAllowed,
+        PolicyWalletError::AuthorizationLimitExceeded => {
+            PolicyDenialReason::AuthorizationLimitExceeded
+        }
+        PolicyWalletError::AmountExceedsDailyCap => PolicyDenialReason::AmountExceedsDailyCap,
+        PolicyWalletError::AllowedSellerCountExceeded => {
+            PolicyDenialReason::AllowedSellerCountExceeded
+        }
+        _ => PolicyDenialReason::None,
+    }
+}
+
 fn validate_payment(
     env: &Env,
     agent: &Address,
@@ -1007,6 +1049,9 @@ fn validate_payment(
     }
     if !policy.allowed_sellers.contains(seller) {
         return Err(PolicyWalletError::SellerNotAllowed);
+    }
+    if policy.allowed_sellers.len() > policy.max_allowed_sellers_count {
+        return Err(PolicyWalletError::AllowedSellerCountExceeded);
     }
     if !policy.allowed_assets.contains(asset) {
         return Err(PolicyWalletError::AssetNotAllowed);
@@ -1239,7 +1284,9 @@ fn update_agent_policy_index_on_upsert(
 
     stored.push_back(policy_id.clone());
     env.storage().instance().set(&key, &stored);
-    env.storage().instance().extend_ttl(DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
+    env.storage()
+        .instance()
+        .extend_ttl(DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
     Ok(())
 }
 

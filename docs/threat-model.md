@@ -162,7 +162,16 @@ extension only when the remaining TTL is at or below the threshold.
 - The policy wallet owner can update its own spending policy. That authority does not grant access to
   another buyer's session or permit settlement by a different seller.
 
-## Known limitations
+## Policy wallet boundary behaviors
+
+The example-only policy wallet (`contracts/policy-wallet-example`) is isolated from production session logic. Its spending decisions are explicit, observable, and fail closed:
+
+- **Denial event schema**: `authorize_payment` publishes `PolicyDenialCommitted` (agent, seller, denial_reason, amount, ledger_day) on every rejected payment. `preview_payment` returns the same typed `PolicyDenialReason` without mutating state or emitting events. Reviewers and backend integrators can observe every denial through on-chain events rather than inferring it from return values.
+- **Allowed seller count limit**: `SpendingPolicy.max_allowed_sellers_count` caps the number of entries in `allowed_sellers` (bounded by `MAX_ALLOWED_SELLERS` = 16). `set_policy` rejects configurations where `allowed_sellers.len() > max_allowed_sellers_count`, `max_allowed_sellers_count == 0`, or `max_allowed_sellers_count > MAX_ALLOWED_SELLERS`. At authorization time, `preview_payment` reports `AllowedSellerCountExceeded` when the configured count is exceeded. The limit cannot bypass the authorization boundary: a seller outside `allowed_sellers` is always rejected with `SellerNotAllowed`, regardless of count.
+- **Daily window rollover**: All daily counters (spend, authorization count, per-seller spend, per-resource spend) are partitioned by ledger day (`sequence / LEDGERS_PER_DAY` = 17,280). Counters reset at the first ledger of a new day. Repeated calls, restarts, and policy replacements do not bypass the daily ceiling; post-reduction spend still counts against the tightened cap.
+- **Timezone-free ledger window**: Validity windows and day buckets are computed from `env.ledger().sequence()` only. There is no wall-clock or timezone input. A policy is active for `valid_from_ledger <= sequence <= valid_until_ledger` (inclusive at both ends), and the day boundary is deterministic across restarts and replays.
+- **Replay safety**: `authorize_payment_with_nonce` binds a nonce to a request hash. Exact replays return a deterministic outcome without double-counting spend or authorization counts. Conflicting requests (same nonce, different parameters) fail with `ReplayConflict` and consume no quota.
+- **Fail closed**: All unsupported network and payment capabilities are rejected with typed errors. No secret, seed phrase, or production data is used in the example.
 
 - `upto` is a LumenBazaar extension and is not presented as an upstream-standard Stellar x402 scheme.
 - The live evidence uses LBT, a custom test-only token, not Circle USDC or another production asset.

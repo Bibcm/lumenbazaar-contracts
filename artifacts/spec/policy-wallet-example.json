@@ -31,6 +31,53 @@
     }
   },
   {
+    "event_v0": {
+      "data_format": "map",
+      "doc": "Emitted when `authorize_payment` rejects a proposed payment at the authorization boundary.",
+      "lib": "",
+      "name": "PolicyDenialCommitted",
+      "params": [
+        {
+          "doc": "",
+          "location": "topic_list",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "location": "topic_list",
+          "name": "seller",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "denial_reason",
+          "type": {
+            "udt": {
+              "name": "PolicyDenialReason"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "ledger_day",
+          "type": "u32"
+        }
+      ],
+      "prefix_topics": [
+        "policy_denial_committed"
+      ]
+    }
+  },
+  {
     "function_v0": {
       "doc": "",
       "inputs": [],
@@ -577,6 +624,67 @@
     }
   },
   {
+    "udt_enum_v0": {
+      "cases": [
+        {
+          "doc": "",
+          "name": "None"
+        },
+        {
+          "doc": "",
+          "name": "PolicyNotFound"
+        },
+        {
+          "doc": "",
+          "name": "PolicyRevoked"
+        },
+        {
+          "doc": "",
+          "name": "PolicyNotActive"
+        },
+        {
+          "doc": "",
+          "name": "PolicyExpired"
+        },
+        {
+          "doc": "",
+          "name": "InvalidAmount"
+        },
+        {
+          "doc": "",
+          "name": "AmountExceedsPaymentCap"
+        },
+        {
+          "doc": "",
+          "name": "SellerNotAllowed"
+        },
+        {
+          "doc": "",
+          "name": "AssetNotAllowed"
+        },
+        {
+          "doc": "",
+          "name": "ResourceHashNotAllowed"
+        },
+        {
+          "doc": "",
+          "name": "AuthorizationLimitExceeded"
+        },
+        {
+          "doc": "",
+          "name": "AmountExceedsDailyCap"
+        },
+        {
+          "doc": "",
+          "name": "AllowedSellerCountExceeded"
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "PolicyDenialReason"
+    }
+  },
+  {
     "udt_error_enum_v0": {
       "cases": [
         {
@@ -683,6 +791,11 @@
           "doc": "",
           "name": "RevisionOverflow",
           "value": 21
+        },
+        {
+          "doc": "",
+          "name": "AllowedSellerCountExceeded",
+          "value": 26
         }
       ],
       "doc": "",
@@ -823,6 +936,11 @@
           "doc": "",
           "name": "max_amount_per_payment",
           "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "max_allowed_sellers_count",
+          "type": "u32"
         },
         {
           "doc": "",
