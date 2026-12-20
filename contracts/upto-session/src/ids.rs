@@ -532,7 +532,7 @@ mod tests {
         ))
         .expect("domain fixture must decode");
 
-        let Some(vectors) = fixture.get("vectors").and_then(|value| value.as_array()) else {
+        let Some(_vectors) = fixture.get("vectors").and_then(|value| value.as_array()) else {
             return;
         };
         let single_vector;
@@ -585,7 +585,7 @@ mod tests {
                 hex::decode_to_slice(idempotency_hex, &mut idempotency_bytes)
                     .expect("valid idempotency key hex");
             }
-            let idempotency_key = BytesN::from_array(&env, &idempotency_bytes);
+            let _idempotency_key = BytesN::from_array(&env, &idempotency_bytes);
 
             let max_amount: i128 = vec["maxAmount"]
                 .as_str()
@@ -607,7 +607,7 @@ mod tests {
                 &mut idempotency_bytes,
             )
             .expect("valid idempotency key hex");
-            let idempotency_key = BytesN::from_array(&env, &idempotency_bytes);
+            let _idempotency_key = BytesN::from_array(&env, &idempotency_bytes);
 
             let mut idempotency_bytes = [0u8; 32];
             if let Some(idempotency_hex) = vec.get("idempotencyKeyHex").and_then(|v| v.as_str()) {
@@ -623,7 +623,6 @@ mod tests {
                 max_amount,
                 expires_at_ledger,
                 resource_hash: &resource_hash,
-                idempotency_key: &idempotency_key,
                 sequence,
                 idempotency_key: &idempotency_key,
             };
@@ -662,7 +661,7 @@ mod tests {
     #[test]
     fn immutable_terms_digest_ignores_mutable_lifecycle_fields() {
         let env = Env::default();
-        let contract = Address::generate(&env);
+        let contract = env.register(crate::UptoSessionContract, ());
         let buyer = Address::generate(&env);
         let seller = Address::generate(&env);
         let asset = Address::generate(&env);

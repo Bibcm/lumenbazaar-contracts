@@ -19,8 +19,6 @@
 
 extern crate std;
 
-use std::string::ToString;
-
 use crate::{
     events,
     ids::{self, SessionIdInput, UsageCommitmentInput},
@@ -47,7 +45,7 @@ use std::{
 
 /// Version of the published vector set. Bump it (and add a new lock and
 /// changelog entry) whenever any existing vector or encoding rule changes.
-const ENCODING_VECTORS_VERSION: u32 = 1;
+const ENCODING_VECTORS_VERSION: u32 = 2;
 const UPDATE_ENV: &str = "LUMENBAZAAR_UPDATE_ENCODING_VECTORS";
 
 const TESTNET_PASSPHRASE: &str = "Test SDF Network ; September 2015";
@@ -1039,7 +1037,9 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
 
     let mut vectors = Vec::new();
 
-    env.as_contract(contract, || events::publish_session_created(env, &session));
+    env.as_contract(contract, || {
+        events::publish_session_created(env, &session, 1)
+    });
     vectors.push(event_vector(
         env,
         contract,
@@ -1050,7 +1050,8 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
             "asset": typed("address", json!(ASSET)),
             "buyer": typed("address", json!(BUYER)),
             "escrowed_amount": typed("i128", json!(max_amount.to_string())),
-            "event_version": typed("u32", json!(2)),
+            "event_sequence": typed("u64", json!("1")),
+            "event_version": typed("u32", json!(3)),
             "expires_at_ledger": typed("u32", json!(CURRENT_LEDGER + 100)),
             "max_amount": typed("i128", json!(max_amount.to_string())),
             "resource_hash": typed("bytes", json!(hex::encode([0x09u8; 32]))),
@@ -1069,6 +1070,7 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
             actual_amount,
             refunded_amount,
             &BytesN::from_array(env, &usage_hash),
+            2,
         )
     });
     vectors.push(event_vector(
@@ -1080,7 +1082,8 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
         json!({
             "actual_amount": typed("i128", json!(actual_amount.to_string())),
             "asset": typed("address", json!(ASSET)),
-            "event_version": typed("u32", json!(2)),
+            "event_sequence": typed("u64", json!("2")),
+            "event_version": typed("u32", json!(3)),
             "refunded_amount": typed("i128", json!(refunded_amount.to_string())),
             "seller": typed("address", json!(SELLER)),
             "usage_hash": typed("bytes", json!(hex::encode(usage_hash))),
@@ -1088,7 +1091,7 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
     ));
 
     env.as_contract(contract, || {
-        events::publish_session_cancelled(env, &session_id, &buyer, &asset, 0)
+        events::publish_session_cancelled(env, &session_id, &buyer, &asset, 0, 3)
     });
     vectors.push(event_vector(
         env,
@@ -1099,7 +1102,8 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
         json!({
             "asset": typed("address", json!(ASSET)),
             "buyer": typed("address", json!(BUYER)),
-            "event_version": typed("u32", json!(2)),
+            "event_sequence": typed("u64", json!("3")),
+            "event_version": typed("u32", json!(3)),
             "refunded_amount": typed("i128", json!("0")),
         }),
     ));
@@ -1112,6 +1116,7 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
             &seller,
             CURRENT_LEDGER + 100,
             u32::MAX,
+            4,
         )
     });
     vectors.push(event_vector(
@@ -1122,7 +1127,8 @@ fn event_vectors(env: &Env, contract: &Address) -> Value {
         with_name("session_expiry_extended"),
         json!({
             "buyer": typed("address", json!(BUYER)),
-            "event_version": typed("u32", json!(2)),
+            "event_sequence": typed("u64", json!("4")),
+            "event_version": typed("u32", json!(3)),
             "new_expires_at_ledger": typed("u32", json!(u32::MAX)),
             "previous_expires_at_ledger": typed("u32", json!(CURRENT_LEDGER + 100)),
             "seller": typed("address", json!(SELLER)),

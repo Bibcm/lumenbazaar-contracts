@@ -73,6 +73,16 @@ test("checkEventTopics fails when event_version is dropped from the data map", (
   assert.ok(failures.some((failure) => failure.includes("event_version")));
 });
 
+test("checkEventTopics fails when event_sequence is dropped from a session lifecycle event", () => {
+  const committed = loadCommitted();
+  const fixture = structuredClone(committed.fixture);
+  const created = fixture.events.find((event) => event.name === "SessionCreated");
+  created.fields = created.fields.filter((field) => field.name !== "event_sequence");
+
+  const { failures } = checkEventTopics({ spec: committed.spec, fixture });
+  assert.ok(failures.some((failure) => failure.includes("event_sequence")));
+});
+
 test("reviewed layout covers every committed event with a single topic", () => {
   const { spec } = loadCommitted();
   const names = spec

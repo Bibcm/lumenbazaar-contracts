@@ -45,7 +45,7 @@ test("decodes host contract errors from simulation and transaction text", () => 
   });
 
   const thrown = new Error(
-    'Transaction simulation failed: "HostError: Error(Contract, #53)"',
+    'Transaction simulation failed: "HostError: Error(Contract, #40)"',
   );
   const decoded = decodeContractError(thrown);
   assert.equal(decoded.kind, "contract");
@@ -70,12 +70,12 @@ test("decodes RPC simulation responses and nested causes", () => {
 });
 
 test("decodes the binding's Result error values", () => {
-  const err = new bindings.contract.Err(bindings.ContractError[52]);
+  const err = new bindings.contract.Err(bindings.ContractError[39]);
   const decoded = decodeContractError(err);
   assert.equal(decoded.kind, "contract");
-  assert.equal(decoded.code, 52);
+  assert.equal(decoded.code, 39);
   assert.equal(decoded.name, "AssetDeprecated");
-  assert.equal(decodeContractError({ message: "AssetAlreadyActive" }).code, 51);
+  assert.equal(decodeContractError({ message: "AssetAlreadyActive" }).code, 38);
 });
 
 test("keeps unknown and malformed contract errors distinguishable", () => {
@@ -157,10 +157,10 @@ test("binding generation fails when the error map drifts", () => {
   const drifted = join(dir, "contractErrors.ts");
   writeFileSync(
     drifted,
-    readFileSync(templatePath, "utf8").replace("  AssetLimitReached: 53,\n", ""),
+    readFileSync(templatePath, "utf8").replace("  AssetLimitReached: 40,\n", ""),
   );
   assert.throws(
     () => assertErrorMapMatchesFixture(drifted, fixturePath),
-    /drifted[\s\S]*missing AssetLimitReached=53/,
+    /drifted[\s\S]*missing AssetLimitReached=40/,
   );
 });

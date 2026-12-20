@@ -61,6 +61,10 @@ fn next_idempotency_key(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &bytes)
 }
 
+fn unique_idempotency_key(env: &Env) -> BytesN<32> {
+    next_idempotency_key(env)
+}
+
 fn create_test_asset(env: &Env, buyer: &Address, amount: i128) -> Address {
     let token_admin = Address::generate(env);
     let asset = env
@@ -99,14 +103,6 @@ fn asset_policy(asset: &Address, max_session_amount: i128) -> AssetPolicy {
         max_asset_exposure: i128::MAX,
         max_buyer_exposure: i128::MAX,
     }
-}
-
-fn next_idempotency_key(env: &Env) -> BytesN<32> {
-    static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
-    let n = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    let mut bytes = [0u8; 32];
-    bytes[..8].copy_from_slice(&n.to_be_bytes());
-    BytesN::from_array(env, &bytes)
 }
 
 fn create_adversarial_token(env: &Env, buyer: &Address, amount: i128) -> Address {
@@ -650,7 +646,6 @@ fn public_interface_is_callable() {
                 max_amount: 100,
                 expires_at_ledger: 10,
                 resource_hash: &resource_hash,
-                idempotency_key: &idempotency_key,
                 sequence: 0,
                 idempotency_key: &idempotency_key,
             },
@@ -1888,7 +1883,8 @@ fn create_session_emits_stable_event() {
             max_amount: 500,
             expires_at_ledger: 25,
             resource_hash,
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 1,
             escrowed_amount: 500,
         }
         .to_xdr(&env, &contract_id)]
@@ -2321,7 +2317,7 @@ fn settle_requires_seller_auth() {
     let usage_hash = BytesN::from_array(&env, &[9; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -2361,7 +2357,7 @@ fn settle_rejects_wrong_seller_auth() {
     let usage_hash = BytesN::from_array(&env, &[38; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -2439,7 +2435,7 @@ fn settle_rejects_finalized_sessions() {
                 usage_scheme_version: Some(1),
             },
         );
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: cancelled_id.clone(),
@@ -3452,7 +3448,8 @@ fn expiry_recovery_emits_versioned_receipt() {
             session_id,
             buyer,
             asset,
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 500,
             expired_at_ledger: 50,
             recovered_at_ledger: 50,
@@ -3614,7 +3611,8 @@ fn settle_emits_stable_event() {
             asset,
             actual_amount: 125,
             usage_hash,
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 375,
         }
         .to_xdr(&env, &contract_id)]
@@ -3663,7 +3661,7 @@ fn cancel_requires_buyer_auth() {
     let resource_hash = BytesN::from_array(&env, &[2; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -3716,7 +3714,7 @@ fn cancel_rejects_already_settled_session() {
     let usage_hash = BytesN::from_array(&env, &[21; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -3758,7 +3756,7 @@ fn cancel_rejects_already_cancelled_session() {
     let resource_hash = BytesN::from_array(&env, &[23; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -3822,7 +3820,8 @@ fn cancel_emits_stable_event() {
             session_id: session_id.clone(),
             buyer: buyer.clone(),
             asset: asset.clone(),
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 500,
         }
         .to_xdr(&env, &contract_id)]
@@ -3868,7 +3867,8 @@ fn reject_allows_seller_rejection_and_refunds_buyer_only() {
             seller: seller.clone(),
             buyer: buyer.clone(),
             asset: asset.clone(),
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 500,
         }
         .to_xdr(&env, &contract_id)]
@@ -3896,7 +3896,7 @@ fn reject_requires_seller_auth() {
     let resource_hash = BytesN::from_array(&env, &[83; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -4243,7 +4243,7 @@ fn preview_settle_detects_undercollateralized_escrow() {
     let session_id = BytesN::from_array(&env, &[93; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -4312,7 +4312,7 @@ fn extend_ttl_rejects_cancelled_sessions() {
     let resource_hash = BytesN::from_array(&env, &[27; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -4354,7 +4354,7 @@ fn extend_ttl_rejects_settled_sessions() {
     let usage_hash = BytesN::from_array(&env, &[30; 32]);
 
     env.as_contract(&contract_id, || {
-        let _ = storage::write_session(
+        storage::write_session(
             &env,
             &Session {
                 id: session_id.clone(),
@@ -5280,7 +5280,9 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     );
     client.settle(&s_id, &100, &usage_hash);
     assert_eq!(
-        client.preview_reduce_session_cap(&s_id, &50).rejection_reason,
+        client
+            .preview_reduce_session_cap(&s_id, &50)
+            .rejection_reason,
         CapReductionRejectionReason::AlreadySettled
     );
 
@@ -5295,7 +5297,9 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     );
     client.cancel(&c_id);
     assert_eq!(
-        client.preview_reduce_session_cap(&c_id, &50).rejection_reason,
+        client
+            .preview_reduce_session_cap(&c_id, &50)
+            .rejection_reason,
         CapReductionRejectionReason::AlreadyCancelled
     );
 
@@ -5310,7 +5314,9 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     );
     client.reject(&r_id);
     assert_eq!(
-        client.preview_reduce_session_cap(&r_id, &50).rejection_reason,
+        client
+            .preview_reduce_session_cap(&r_id, &50)
+            .rejection_reason,
         CapReductionRejectionReason::AlreadyRejected
     );
 
@@ -5320,9 +5326,18 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     let buyer_exposure_before = client.get_buyer_exposure(&buyer, &asset);
 
     client.reduce_session_cap(&session_id, &600);
-    assert_eq!(token.balance(&buyer), balance_before + preview.refund_amount);
-    assert_eq!(client.get_escrow_liability(&asset), liability_before - preview.exposure_reduction);
-    assert_eq!(client.get_buyer_exposure(&buyer, &asset), buyer_exposure_before - preview.exposure_reduction);
+    assert_eq!(
+        token.balance(&buyer),
+        balance_before + preview.refund_amount
+    );
+    assert_eq!(
+        client.get_escrow_liability(&asset),
+        liability_before - preview.exposure_reduction
+    );
+    assert_eq!(
+        client.get_buyer_exposure(&buyer, &asset),
+        buyer_exposure_before - preview.exposure_reduction
+    );
 }
 
 #[test]
@@ -5416,7 +5431,7 @@ fn creation_pause_requires_admin_and_fails_closed_before_transfer() {
 }
 
 #[test]
-fn solvency_query_reports_ordered_mixed_health_with_defined_edge_cases() {
+fn pause_and_resume_creation_reject_unchanged_state() {
     let env = Env::default();
     env.mock_all_auths_allowing_non_root_auth();
     let contract_id = env.register(UptoSessionContract, ());
@@ -5694,6 +5709,28 @@ fn assert_indexable_event(
         "event data must expose event_version for indexers"
     );
 
+    if expect_session_topic {
+        let sequence = data.iter().find_map(|entry| {
+            let symbol = match &entry.key {
+                ScVal::Symbol(symbol) => symbol,
+                _ => return None,
+            };
+            let value = match &entry.val {
+                ScVal::U64(value) => value,
+                _ => return None,
+            };
+            if std::str::from_utf8(&symbol.0[..]) == Ok("event_sequence") {
+                Some(*value)
+            } else {
+                None
+            }
+        });
+        assert!(
+            sequence.is_some_and(|value| value >= 1),
+            "session lifecycle event data must expose a 1-based u64 event_sequence"
+        );
+    }
+
     topic
 }
 
@@ -5729,27 +5766,40 @@ fn lifecycle_events_expose_indexable_topics_and_versions() {
     // Session lifecycle events share one event version and expose the session id as
     // their indexed topic, so an indexer can group every state change by session.
     env.as_contract(&contract_id, || {
-        events::publish_session_created(&env, &session);
+        events::publish_session_created(&env, &session, 1);
     });
-    let created_topic = assert_indexable_event(&env, &contract_id, "session_created", true, 2);
+    let created_topic = assert_indexable_event(&env, &contract_id, "session_created", true, 3);
 
     env.as_contract(&contract_id, || {
-        events::publish_session_settled(&env, &session_id, &seller, &asset, 90, 10, &usage_hash);
+        events::publish_session_settled(&env, &session_id, &seller, &asset, 90, 10, &usage_hash, 2);
     });
-    let settled_topic = assert_indexable_event(&env, &contract_id, "session_settled", true, 2);
+    let settled_topic = assert_indexable_event(&env, &contract_id, "session_settled", true, 3);
     assert_eq!(created_topic, settled_topic);
 
     env.as_contract(&contract_id, || {
-        events::publish_session_cancelled(&env, &session_id, &buyer, &asset, 100);
+        events::publish_session_cancelled(&env, &session_id, &buyer, &asset, 100, 3);
     });
-    let cancelled_topic = assert_indexable_event(&env, &contract_id, "session_cancelled", true, 2);
+    let cancelled_topic = assert_indexable_event(&env, &contract_id, "session_cancelled", true, 3);
     assert_eq!(created_topic, cancelled_topic);
 
     env.as_contract(&contract_id, || {
-        events::publish_session_recovered(&env, &session, 100);
+        events::publish_session_recovered(&env, &session, 100, 4);
     });
-    let recovered_topic = assert_indexable_event(&env, &contract_id, "session_recovered", true, 2);
+    let recovered_topic = assert_indexable_event(&env, &contract_id, "session_recovered", true, 3);
     assert_eq!(created_topic, recovered_topic);
+
+    env.as_contract(&contract_id, || {
+        events::publish_session_rejected(&env, &session_id, &seller, &buyer, &asset, 100, 5);
+    });
+    let rejected_topic = assert_indexable_event(&env, &contract_id, "session_rejected", true, 3);
+    assert_eq!(created_topic, rejected_topic);
+
+    env.as_contract(&contract_id, || {
+        events::publish_session_expiry_extended(&env, &session_id, &buyer, &seller, 42, 84, 6);
+    });
+    let extended_topic =
+        assert_indexable_event(&env, &contract_id, "session_expiry_extended", true, 3);
+    assert_eq!(created_topic, extended_topic);
 
     // Administrative and asset events keep one address topic and use version 3.
     env.as_contract(&contract_id, || {
@@ -5836,9 +5886,9 @@ fn lifecycle_events_expose_indexable_topics_and_versions() {
     );
 
     env.as_contract(&contract_id, || {
-        events::publish_session_cap_reduced(&env, &session_id, &buyer, &asset, 100, 80, 20);
+        events::publish_session_cap_reduced(&env, &session_id, &buyer, &asset, 100, 80, 20, 7);
     });
-    assert_indexable_event(&env, &contract_id, "session_cap_reduced", true, 1);
+    assert_indexable_event(&env, &contract_id, "session_cap_reduced", true, 3);
 
     env.as_contract(&contract_id, || {
         events::publish_creation_paused(&env, &admin)
@@ -6106,4 +6156,511 @@ fn max_session_duration_policy_client_methods_and_near_limit_ledgers() {
         ),
         Err(Ok(ContractError::SessionDurationTooLong))
     );
+}
+
+#[test]
+fn lifecycle_event_sequence_advances_monotonically_across_full_session_lifecycle() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    env.ledger().set_sequence_number(10);
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[0x31; 32]);
+    let usage_hash = BytesN::from_array(&env, &[0x32; 32]);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    // 1. SessionCreated -> event_sequence = 1
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionCreated {
+            session_id: session_id.clone(),
+            buyer: buyer.clone(),
+            seller: seller.clone(),
+            asset: asset.clone(),
+            max_amount: 500,
+            expires_at_ledger: 50,
+            resource_hash: resource_hash.clone(),
+            event_version: 3,
+            event_sequence: 1,
+            escrowed_amount: 500,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // 2. SessionCapReduced in the same ledger -> event_sequence = 2
+    client.reduce_session_cap(&session_id, &400);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionCapReduced {
+            session_id: session_id.clone(),
+            buyer: buyer.clone(),
+            asset: asset.clone(),
+            previous_max_amount: 500,
+            new_max_amount: 400,
+            refunded_amount: 100,
+            event_version: 3,
+            event_sequence: 2,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // 3. SessionExpiryExtended in the same ledger -> event_sequence = 3
+    client.extend_session_expiry(&session_id, &80);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionExpiryExtended {
+            session_id: session_id.clone(),
+            buyer: buyer.clone(),
+            seller: seller.clone(),
+            previous_expires_at_ledger: 50,
+            new_expires_at_ledger: 80,
+            event_version: 3,
+            event_sequence: 3,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // 4. Second SessionCapReduced -> event_sequence = 4
+    client.reduce_session_cap(&session_id, &300);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionCapReduced {
+            session_id: session_id.clone(),
+            buyer: buyer.clone(),
+            asset: asset.clone(),
+            previous_max_amount: 400,
+            new_max_amount: 300,
+            refunded_amount: 100,
+            event_version: 3,
+            event_sequence: 4,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // 5. SessionSettled -> event_sequence = 5
+    client.settle(&session_id, &250, &usage_hash);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionSettled {
+            session_id: session_id.clone(),
+            seller: seller.clone(),
+            asset: asset.clone(),
+            actual_amount: 250,
+            usage_hash,
+            event_version: 3,
+            event_sequence: 5,
+            refunded_amount: 50,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 5);
+    });
+}
+
+#[test]
+fn lifecycle_event_sequences_are_isolated_per_session_across_all_terminal_states() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    env.ledger().set_sequence_number(10);
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 4_000);
+    let resource_hash = BytesN::from_array(&env, &[0x41; 32]);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    let s_cancel = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    let s_reject = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    let s_recover = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    let s_batch = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // Advance only s_cancel before cancelling it
+    client.extend_session_expiry(&s_cancel, &70);
+    client.cancel(&s_cancel);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionCancelled {
+            session_id: s_cancel.clone(),
+            buyer: buyer.clone(),
+            asset: asset.clone(),
+            event_version: 3,
+            event_sequence: 3,
+            refunded_amount: 200,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // s_reject was untouched since creation, so reject gets event_sequence = 2
+    client.reject(&s_reject);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionRejected {
+            session_id: s_reject.clone(),
+            seller: seller.clone(),
+            buyer: buyer.clone(),
+            asset: asset.clone(),
+            event_version: 3,
+            event_sequence: 2,
+            refunded_amount: 200,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // Expire and recover s_recover individually -> event_sequence = 2
+    env.ledger().set_sequence_number(50);
+    client.recover_expired(&s_recover);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionRecovered {
+            session_id: s_recover.clone(),
+            buyer: buyer.clone(),
+            asset: asset.clone(),
+            event_version: 3,
+            event_sequence: 2,
+            refunded_amount: 200,
+            expired_at_ledger: 50,
+            recovered_at_ledger: 50,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // Recover s_batch via batch recovery with a duplicate ID -> only one event with sequence = 2
+    let batch_results = client.recover_expired_batch(&soroban_sdk::vec![
+        &env,
+        s_batch.clone(),
+        s_batch.clone(),
+        s_recover.clone()
+    ]);
+    assert_eq!(batch_results.len(), 3);
+    assert_eq!(
+        batch_results.get(0).unwrap().status,
+        BatchRecoveryStatus::Recovered
+    );
+    assert_eq!(
+        batch_results.get(1).unwrap().status,
+        BatchRecoveryStatus::Duplicate
+    );
+    assert_eq!(
+        batch_results.get(2).unwrap().status,
+        BatchRecoveryStatus::AlreadyRecovered
+    );
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionRecovered {
+            session_id: s_batch.clone(),
+            buyer: buyer.clone(),
+            asset: asset.clone(),
+            event_version: 3,
+            event_sequence: 2,
+            refunded_amount: 200,
+            expired_at_ledger: 50,
+            recovered_at_ledger: 50,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &s_cancel), 3);
+        assert_eq!(storage::read_session_event_sequence(&env, &s_reject), 2);
+        assert_eq!(storage::read_session_event_sequence(&env, &s_recover), 2);
+        assert_eq!(storage::read_session_event_sequence(&env, &s_batch), 2);
+    });
+}
+
+#[test]
+fn lifecycle_event_sequence_retries_cannot_emit_duplicate_sequences() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    env.ledger().set_sequence_number(10);
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[0x51; 32]);
+    let usage_hash = BytesN::from_array(&env, &[0x52; 32]);
+    let idem_key = BytesN::from_array(&env, &[0x53; 32]);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    // Initial create emits event_sequence = 1
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &idem_key,
+    );
+    assert_eq!(contract_event_count(&env, &contract_id), 1);
+
+    // Exact idempotent retry returns the same session_id without emitting any event
+    // or advancing the sequence.
+    let replayed = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &idem_key,
+    );
+    assert_eq!(replayed, session_id);
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 1);
+    });
+
+    // Conflicting idempotency retry fails without emitting any event or advancing sequence.
+    assert_eq!(
+        client.try_create_session(
+            &buyer,
+            &seller,
+            &asset,
+            &400,
+            &50,
+            &resource_hash,
+            &idem_key
+        ),
+        Err(Ok(ContractError::IdempotencyConflict))
+    );
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 1);
+    });
+
+    // Cap reduction succeeds (seq = 2); repeating the same cap fails without event.
+    client.reduce_session_cap(&session_id, &400);
+    assert_eq!(contract_event_count(&env, &contract_id), 1);
+    assert_eq!(
+        client.try_reduce_session_cap(&session_id, &400),
+        Err(Ok(ContractError::InvalidCapReduction))
+    );
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 2);
+    });
+
+    // Expiry extension succeeds (seq = 3); repeating the same expiry fails without event.
+    client.extend_session_expiry(&session_id, &80);
+    assert_eq!(contract_event_count(&env, &contract_id), 1);
+    assert!(client.try_extend_session_expiry(&session_id, &80).is_err());
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 3);
+    });
+
+    // Settle succeeds (seq = 4); retrying settle/cancel/reject/recover fails without event.
+    client.settle(&session_id, &200, &usage_hash);
+    assert_eq!(contract_event_count(&env, &contract_id), 1);
+    assert_eq!(
+        client.try_settle(&session_id, &200, &usage_hash),
+        Err(Ok(ContractError::SessionAlreadySettled))
+    );
+    assert_eq!(
+        client.try_cancel(&session_id),
+        Err(Ok(ContractError::SessionAlreadySettled))
+    );
+    assert_eq!(
+        client.try_reject(&session_id),
+        Err(Ok(ContractError::SessionAlreadySettled))
+    );
+    assert_eq!(
+        client.try_recover_expired(&session_id),
+        Err(Ok(ContractError::SessionAlreadySettled))
+    );
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    env.as_contract(&contract_id, || {
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 4);
+    });
+}
+
+#[test]
+fn lifecycle_event_sequence_overflow_fails_closed_without_mutating_state() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    env.ledger().set_sequence_number(10);
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let token_client = token::Client::new(&env, &asset);
+    let resource_hash = BytesN::from_array(&env, &[0x61; 32]);
+    let usage_hash = BytesN::from_array(&env, &[0x62; 32]);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // Exhaust the per-session event sequence counter.
+    env.as_contract(&contract_id, || {
+        env.storage().persistent().set(
+            &storage::DataKey::SessionEventSequence(session_id.clone()),
+            &u64::MAX,
+        );
+    });
+
+    assert_eq!(
+        client.try_reduce_session_cap(&session_id, &400),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+    assert_eq!(
+        client.try_extend_session_expiry(&session_id, &80),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+    assert_eq!(
+        client.try_settle(&session_id, &200, &usage_hash),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+    assert_eq!(
+        client.try_cancel(&session_id),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+    assert_eq!(
+        client.try_reject(&session_id),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+
+    env.ledger().set_sequence_number(50);
+    assert_eq!(
+        client.try_recover_expired(&session_id),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+    assert_eq!(
+        client.try_recover_expired_batch(&soroban_sdk::vec![&env, session_id.clone()]),
+        Err(Ok(ContractError::CounterOverflow))
+    );
+
+    // State and balances remain completely untouched.
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    let session = client.get_session(&session_id);
+    assert_eq!(session.status, SessionStatus::Open);
+    assert_eq!(session.max_amount, 500);
+    assert_eq!(session.escrowed_amount, 500);
+    assert_eq!(token_client.balance(&contract_id), 500);
+    assert_eq!(client.get_escrow_liability(&asset), 500);
+}
+
+#[test]
+fn lifecycle_event_sequence_defaults_cleanly_when_key_absent_and_extends_ttl() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    env.ledger().set_sequence_number(10);
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[0x71; 32]);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // Remove the sequence key to simulate a pre-migration session record.
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .remove(&storage::DataKey::SessionEventSequence(session_id.clone()));
+    });
+
+    // Next lifecycle event starts cleanly from 0 -> 1.
+    client.extend_session_expiry(&session_id, &80);
+    assert_eq!(
+        env.events().all().filter_by_contract(&contract_id),
+        std::vec![events::SessionExpiryExtended {
+            session_id: session_id.clone(),
+            buyer: buyer.clone(),
+            seller: seller.clone(),
+            previous_expires_at_ledger: 50,
+            new_expires_at_ledger: 80,
+            event_version: 3,
+            event_sequence: 1,
+        }
+        .to_xdr(&env, &contract_id)]
+    );
+
+    // Advancing ledger to TTL threshold and calling extend_ttl refreshes the
+    // SessionEventSequence TTL without advancing the counter or emitting an event.
+    let threshold_ledger = 10 + storage::TTL_EXTENSION_AMOUNT - storage::DEFAULT_TTL_THRESHOLD;
+    env.ledger().set_sequence_number(threshold_ledger);
+    client.extend_ttl(&session_id);
+    assert_eq!(contract_event_count(&env, &contract_id), 0);
+    env.as_contract(&contract_id, || {
+        let key = storage::DataKey::SessionEventSequence(session_id.clone());
+        assert_eq!(
+            env.storage().persistent().get_ttl(&key),
+            storage::TTL_EXTENSION_AMOUNT
+        );
+        assert_eq!(storage::read_session_event_sequence(&env, &session_id), 1);
+    });
 }

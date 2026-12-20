@@ -450,6 +450,14 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
                 };
                 let expires_at = current_ledger + duration_ledgers;
 
+                let idempotency_key = {
+                    static NEXT_KEY: core::sync::atomic::AtomicU64 =
+                        core::sync::atomic::AtomicU64::new(1);
+                    let n = NEXT_KEY.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                    let mut bytes = [0u8; 32];
+                    bytes[..8].copy_from_slice(&n.to_be_bytes());
+                    BytesN::from_array(&env, &bytes)
+                };
                 let res = client
                     .mock_auths(&[MockAuth {
                         address: &caller,
@@ -463,6 +471,7 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
                                 amount,
                                 expires_at,
                                 resource_hash.clone(),
+                                idempotency_key.clone(),
                             )
                                 .into_val(&env),
                             sub_invokes: &[MockAuthInvoke {
@@ -473,7 +482,15 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
                             }],
                         },
                     }])
-                    .try_create_session(&caller, s, a, &amount, &expires_at, &resource_hash);
+                    .try_create_session(
+                        &caller,
+                        s,
+                        a,
+                        &amount,
+                        &expires_at,
+                        &resource_hash,
+                        &idempotency_key,
+                    );
 
                 if let Ok(Ok(sid)) = res {
                     sessions.push(sid);

@@ -8,7 +8,8 @@
     "New session IDs include protocol, interface, network, and contract domains.",
     "Usage commitments use a separately domain-separated XDR preimage.",
     "Supported asset storage changes from a boolean marker to an explicit lifecycle state.",
-    "AssetPolicy adds max_asset_exposure and max_buyer_exposure; initialization requires positive values for every asset."
+    "AssetPolicy adds max_asset_exposure and max_buyer_exposure; initialization requires positive values for every asset.",
+    "Session lifecycle events (SessionCreated, SessionSettled, SessionCancelled, SessionRejected, SessionCapReduced, SessionRecovered, SessionExpiryExtended) add a 1-based monotonic per-session event_sequence: u64 field and advance event_version to 3."
   ],
   "compatibilityNotes": [
     "Route every existing v2 session to its original v2 contract ID.",
@@ -16,6 +17,7 @@
     "Create all new domain-separated sessions on a v3 replacement deployment initialized with the reviewed active asset set.",
     "Do not copy a deprecated asset into v3 unless an administrator explicitly reactivates it during deployment review.",
     "After initialization, reviewed assets are onboarded with activate_asset(policy) instead of a replacement deployment; deprecated assets are never reactivated by it.",
-    "remove_asset deletes the asset's lifecycle state, session cap, zero liability record, and supported_assets entry; read get_asset_policy for one asset's lifecycle."
+    "remove_asset deletes the asset's lifecycle state, session cap, zero liability record, and supported_assets entry; read get_asset_policy for one asset's lifecycle.",
+    "Consumers must branch on event_version: v2 session events (event_version: 2) omit event_sequence and remain on v2 contracts; v3 session events (event_version: 3) include a 1-based monotonic per-session event_sequence: u64 persisted under DataKey::SessionEventSequence(session_id). Retries and rejected transitions never emit duplicate sequence values, and if a session lacks a sequence entry it defaults to 0 so its next emitted event receives 1."
   ]
 }

@@ -52,7 +52,6 @@ fn make_policy(
     valid_until_ledger: u32,
 ) -> SpendingPolicy {
     SpendingPolicy {
-        revision: 0,
         agent: agent.clone(),
         revision: 0,
         max_amount_per_payment: max_per_payment,
@@ -73,7 +72,6 @@ fn make_policy(
             },
         ],
         resource_limits: vec![env],
-        revision: 0,
     }
 }
 
@@ -84,7 +82,7 @@ fn set_policy_with_owner_auth(
     owner: &Address,
     policy: SpendingPolicy,
 ) {
-    let rev = client
+    let _rev = client
         .try_get_policy(&policy.agent)
         .ok()
         .and_then(Result::ok)

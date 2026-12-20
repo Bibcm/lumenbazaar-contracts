@@ -104,7 +104,14 @@ fn every_target_has_seeds() {
     let names: Vec<&str> = TARGETS.iter().map(|(name, _)| *name).collect();
     assert_eq!(
         names,
-        ["create", "settle", "policy", "token_amount", "multi_asset"]
+        [
+            "create",
+            "settle",
+            "transitions",
+            "policy",
+            "token_amount",
+            "multi_asset"
+        ]
     );
     for name in names {
         assert!(!seeds(name).is_empty());

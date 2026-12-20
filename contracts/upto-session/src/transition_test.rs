@@ -247,8 +247,7 @@ fn run_sequence(actions: &[Action]) -> Outcome {
         &CAP,
         &EXPIRES_AT,
         &BytesN::from_array(&env, &[41; 32]),
-        &BytesN::from_array(&env, &[42; 32]),
-        &unique_idempotency_key(&env),
+        &super::unique_idempotency_key(&env),
     );
 
     let mut model = Model {
@@ -609,7 +608,7 @@ fn setup_explicit_auth_session() -> ExplicitSessionSetup {
     );
 
     let resource_hash = BytesN::from_array(&env, &[0x44; 32]);
-    let idempotency_key = unique_idempotency_key(&env);
+    let idempotency_key = super::unique_idempotency_key(&env);
     let session_id = client
         .mock_auths(&[MockAuth {
             address: &buyer,
@@ -735,7 +734,8 @@ fn seller_rejection_before_settlement_prevents_payout_and_asserts_auth_evidence(
             seller: s.seller.clone(),
             buyer: s.buyer.clone(),
             asset: s.asset.clone(),
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: CAP,
         }
         .to_xdr(&s.env, &s.contract_id)]
@@ -822,7 +822,8 @@ fn seller_settlement_before_rejection_prevents_refund_and_asserts_auth_evidence(
                 asset: s.asset.clone(),
                 actual_amount,
                 usage_hash: usage_hash.clone(),
-                event_version: 2,
+                event_version: 3,
+                event_sequence: 2,
                 refunded_amount: expected_refund,
             }
             .to_xdr(&s.env, &s.contract_id)]

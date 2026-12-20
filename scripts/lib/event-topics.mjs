@@ -33,7 +33,7 @@ export const EXPECTED_EVENT_LAYOUT = {
     prefix: "max_seller_open_sessions_updated", topic: "admin", topicType: "address", version: 1,
   },
   SessionCapReduced: {
-    prefix: "session_cap_reduced", topic: "session_id", topicType: "bytes_n:32", version: 1,
+    prefix: "session_cap_reduced", topic: "session_id", topicType: "bytes_n:32", version: 3,
   },
   CreationPaused: {
     prefix: "creation_paused", topic: "admin", topicType: "address", version: 3,
@@ -99,37 +99,37 @@ export const EXPECTED_EVENT_LAYOUT = {
     prefix: "session_cancelled",
     topic: "session_id",
     topicType: "bytes_n:32",
-    version: 2,
+    version: 3,
   },
   SessionCreated: {
     prefix: "session_created",
     topic: "session_id",
     topicType: "bytes_n:32",
-    version: 2,
+    version: 3,
   },
   SessionExpiryExtended: {
     prefix: "session_expiry_extended",
     topic: "session_id",
     topicType: "bytes_n:32",
-    version: 1,
+    version: 3,
   },
   SessionRecovered: {
     prefix: "session_recovered",
     topic: "session_id",
     topicType: "bytes_n:32",
-    version: 2,
+    version: 3,
   },
   SessionRejected: {
     prefix: "session_rejected",
     topic: "session_id",
     topicType: "bytes_n:32",
-    version: 1,
+    version: 3,
   },
   SessionSettled: {
     prefix: "session_settled",
     topic: "session_id",
     topicType: "bytes_n:32",
-    version: 2,
+    version: 3,
   },
   SurplusRecovered: {
     prefix: "surplus_recovered",
@@ -240,6 +240,12 @@ function compareEvents({ fromSpec, fromFixture }) {
       const versionField = event.data.find((field) => field.name === "event_version");
       if (versionField?.type !== "u32") {
         failures.push(`${source} ${name} is missing its u32 event_version data field`);
+      }
+      if (expected.topic === "session_id") {
+        const sequenceField = event.data.find((field) => field.name === "event_sequence");
+        if (sequenceField?.type !== "u64") {
+          failures.push(`${source} ${name} is missing its u64 event_sequence data field`);
+        }
       }
     }
     if (specEvent && fixtureEvent && JSON.stringify(specEvent) !== JSON.stringify(fixtureEvent)) {

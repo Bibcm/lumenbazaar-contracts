@@ -1,11 +1,12 @@
 {
   "contractVersion": "0.3.0",
   "interfaceVersion": 3,
-  "sourceSpecSha256": "bf8580094cb6569779d5249d589e8a42e44e6812810af5168ad5eca425f8fa07",
+  "sourceSpecSha256": "256b71d0f4387d4f1d52998746ecc5ea4ed767b9c35889346aef81897ea331fd",
   "methods": [
     "accept_admin",
     "accept_asset_cap_increase",
     "activate_asset",
+    "audit_session_index_consistency",
     "cancel",
     "cancel_admin_rotation",
     "cancel_asset_cap_increase",
@@ -15,32 +16,47 @@
     "extend_ttl",
     "get_admin",
     "get_admin_rotation",
+    "get_admin_rotation_status",
     "get_asset_cap_increase",
+    "get_asset_cap_increase_status",
     "get_asset_exposure_ceiling",
+    "get_asset_exposure_headroom",
     "get_asset_max_session_amount",
     "get_asset_min_session_amount",
     "get_asset_policy",
     "get_asset_solvency",
     "get_buyer_exposure",
     "get_buyer_exposure_ceiling",
+    "get_buyer_exposure_headroom",
     "get_buyer_open_sessions",
+    "get_buyer_session_count",
     "get_commitment_domain_metadata",
     "get_configuration",
     "get_escrow_liability",
+    "get_initialization_digest",
     "get_max_buyer_open_sessions",
     "get_max_seller_open_sessions",
     "get_recoverability",
     "get_seller_exposure",
     "get_seller_exposure_ceiling",
+    "get_seller_exposure_headroom",
     "get_seller_open_sessions",
+    "get_seller_session_counts",
     "get_session",
     "get_session_batch",
+    "get_session_state_counts",
     "get_session_status",
+    "get_session_terms_digest",
+    "get_sessions_by_commitment",
     "get_solvency",
+    "get_terminal_evidence",
     "initialize",
     "interface_version",
     "max_session_duration_ledgers",
     "pause_creation",
+    "preview_cancel",
+    "preview_recover_expired_batch",
+    "preview_reduce_session_cap",
     "preview_settle",
     "propose_admin",
     "propose_asset_cap_increase",
@@ -547,6 +563,11 @@
           "type": "u32"
         },
         {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
+        },
+        {
           "name": "refunded_amount",
           "location": "data",
           "type": "i128"
@@ -597,6 +618,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         }
       ]
     },
@@ -655,6 +681,11 @@
           "type": "u32"
         },
         {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
+        },
+        {
           "name": "escrowed_amount",
           "location": "data",
           "type": "i128"
@@ -700,6 +731,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         }
       ]
     },
@@ -732,6 +768,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         },
         {
           "name": "refunded_amount",
@@ -786,6 +827,11 @@
           "type": "u32"
         },
         {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
+        },
+        {
           "name": "refunded_amount",
           "location": "data",
           "type": "i128"
@@ -835,6 +881,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         },
         {
           "name": "refunded_amount",
@@ -1022,96 +1073,112 @@
       "value": 37
     },
     {
-      "name": "CapIncreasePending",
+      "name": "AssetAlreadyActive",
       "value": 38
     },
     {
-      "name": "CapIncreaseNotReady",
+      "name": "AssetDeprecated",
       "value": 39
     },
     {
-      "name": "CapIncreaseNotFound",
+      "name": "AssetLimitReached",
       "value": 40
     },
     {
-      "name": "CapIncreaseExpired",
+      "name": "AssetExposureCeilingExceeded",
       "value": 41
     },
     {
-      "name": "InvalidCapIncreaseDelay",
+      "name": "InvalidExposureCeiling",
       "value": 42
     },
     {
-      "name": "UnsupportedCommitmentScheme",
+      "name": "ExposureCeilingNotConfigured",
       "value": 43
     },
     {
-      "name": "SellerExposureCeilingExceeded",
+      "name": "BuyerExposureCeilingExceeded",
       "value": 44
     },
     {
-      "name": "SellerExposureCeilingNotConfigured",
+      "name": "BuyerExposureUnderflow",
       "value": 45
     },
     {
-      "name": "BuyerOpenSessionsExceeded",
+      "name": "SequenceExhausted",
       "value": 46
     },
     {
-      "name": "InvalidSessionCountLimit",
+      "name": "IdempotencyConflict",
       "value": 47
     },
     {
-      "name": "SellerOpenSessionsExceeded",
+      "name": "SellerExposureCeilingExceeded",
       "value": 48
     },
     {
-      "name": "InvalidCapReduction",
+      "name": "SellerExposureCeilingNotConfigured",
       "value": 49
     },
     {
-      "name": "SessionRejected",
+      "name": "BuyerOpenSessionsExceeded",
       "value": 50
     },
     {
-      "name": "AssetAlreadyActive",
+      "name": "InvalidSessionCountLimit",
       "value": 51
     },
     {
-      "name": "AssetDeprecated",
+      "name": "SellerOpenSessionsExceeded",
       "value": 52
     },
     {
-      "name": "AssetLimitReached",
+      "name": "InvalidCapReduction",
       "value": 53
     },
     {
-      "name": "AssetExposureCeilingExceeded",
+      "name": "SessionRejected",
       "value": 54
     },
     {
-      "name": "InvalidExposureCeiling",
+      "name": "CapIncreasePending",
       "value": 55
     },
     {
-      "name": "ExposureCeilingNotConfigured",
+      "name": "CapIncreaseNotReady",
       "value": 56
     },
     {
-      "name": "BuyerExposureCeilingExceeded",
+      "name": "CapIncreaseNotFound",
       "value": 57
     },
     {
-      "name": "BuyerExposureUnderflow",
+      "name": "CapIncreaseExpired",
       "value": 58
     },
     {
-      "name": "SequenceExhausted",
+      "name": "InvalidCapIncreaseDelay",
       "value": 59
     },
     {
-      "name": "IdempotencyConflict",
+      "name": "UnsupportedCommitmentScheme",
       "value": 60
+    },
+    {
+      "name": "CounterOverflow",
+      "value": 61
+    },
+    {
+      "name": "CounterUnderflow",
+      "value": 62
+    },
+    {
+      "name": "CommitmentIndexFull",
+      "value": 63
+    },
+    {
+      "name": "InvalidStateTransition",
+      "value": 64
     }
   ]
 }

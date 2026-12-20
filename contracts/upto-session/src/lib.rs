@@ -277,7 +277,8 @@ impl UptoSessionContract {
         };
 
         let current_ledger = env.ledger().sequence();
-        let is_deprecated = storage::read_asset_status(&env, &asset) == Some(AssetStatus::Deprecated);
+        let is_deprecated =
+            storage::read_asset_status(&env, &asset) == Some(AssetStatus::Deprecated);
 
         let status = if current_ledger < proposal.active_at_ledger {
             CapIncreaseStatus::Waiting
@@ -340,11 +341,8 @@ impl UptoSessionContract {
 
             // 2. If session has usage hash, verify usage commitment index
             if let Some(usage_hash) = &session.usage_hash {
-                let indexed_usage_sessions = storage::read_sessions_by_commitment(
-                    &env,
-                    &CommitmentKind::Usage,
-                    usage_hash,
-                );
+                let indexed_usage_sessions =
+                    storage::read_sessions_by_commitment(&env, &CommitmentKind::Usage, usage_hash);
                 if !indexed_usage_sessions.iter().any(|id| id == session_id) {
                     mismatches.push_back(SessionIndexMismatch {
                         session_id: session_id.clone(),
@@ -796,15 +794,9 @@ impl UptoSessionContract {
             Some(rotation) => {
                 let current_ledger = env.ledger().sequence();
                 if current_ledger >= rotation.expires_at_ledger {
-                    Ok(AdminRotationStatus::Expired {
-                        pending_admin: rotation.pending_admin,
-                        expires_at_ledger: rotation.expires_at_ledger,
-                    })
+                    Ok(AdminRotationStatus::Expired(rotation))
                 } else {
-                    Ok(AdminRotationStatus::Active {
-                        pending_admin: rotation.pending_admin,
-                        expires_at_ledger: rotation.expires_at_ledger,
-                    })
+                    Ok(AdminRotationStatus::Active(rotation))
                 }
             }
         }
@@ -1052,7 +1044,8 @@ impl UptoSessionContract {
             &session_id,
         )?;
         storage::write_idempotency_key(&env, &buyer, &idempotency_key, &session_id);
-        events::publish_session_created(&env, &session);
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
+        events::publish_session_created(&env, &session, event_sequence);
 
         Ok(session_id)
     }
@@ -1246,6 +1239,7 @@ impl UptoSessionContract {
         session.usage_scheme_version = Some(validation::SUPPORTED_USAGE_SCHEME_VERSION);
         storage::write_session(&env, &session)?;
         storage::index_session_commitment(&env, &CommitmentKind::Usage, &usage_hash, &session_id)?;
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_settled(
             &env,
             &session_id,
@@ -1254,6 +1248,7 @@ impl UptoSessionContract {
             actual_amount,
             refunded_amount,
             &usage_hash,
+            event_sequence,
         );
 
         Ok(())
@@ -1289,7 +1284,9 @@ impl UptoSessionContract {
                 if validation::validate_commitment_scheme(
                     session.resource_scheme_version,
                     validation::SUPPORTED_RESOURCE_SCHEME_VERSION,
-                ).is_err() {
+                )
+                .is_err()
+                {
                     SettlementRejectionReason::UnsupportedScheme
                 } else if actual_amount <= 0 {
                     SettlementRejectionReason::InvalidAmount
@@ -1328,10 +1325,7 @@ impl UptoSessionContract {
         }
     }
 
-    pub fn preview_cancel(
-        env: Env,
-        session_id: BytesN<32>,
-    ) -> CancellationPreview {
+    pub fn preview_cancel(env: Env, session_id: BytesN<32>) -> CancellationPreview {
         let session = match storage::read_session(&env, &session_id) {
             Some(s) => s,
             None => {
@@ -1369,11 +1363,7 @@ impl UptoSessionContract {
         };
 
         let eligible = rejection_reason == CancellationRejectionReason::None;
-        let refundable_amount = if eligible {
-            session.escrowed_amount
-        } else {
-            0
-        };
+        let refundable_amount = if eligible { session.escrowed_amount } else { 0 };
 
         CancellationPreview {
             eligible,
@@ -1435,12 +1425,14 @@ impl UptoSessionContract {
         session.status = SessionStatus::Cancelled;
         session.finalized_ledger = Some(env.ledger().sequence());
         storage::write_session(&env, &session)?;
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_cancelled(
             &env,
             &session_id,
             &session.buyer,
             &session.asset,
             refunded_amount,
+            event_sequence,
         );
 
         Ok(())
@@ -1512,6 +1504,7 @@ impl UptoSessionContract {
         session.escrowed_amount = new_max_amount;
         storage::write_session(&env, &session)?;
 
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_cap_reduced(
             &env,
             &session_id,
@@ -1520,6 +1513,7 @@ impl UptoSessionContract {
             previous_max_amount,
             new_max_amount,
             refund_difference,
+            event_sequence,
         );
 
         Ok(())
@@ -1554,7 +1548,9 @@ impl UptoSessionContract {
             SessionStatus::Open => {
                 if is_expired {
                     CapReductionRejectionReason::Expired
-                } else if validation::validate_cap_reduction_amount(&session, new_max_amount).is_err() {
+                } else if validation::validate_cap_reduction_amount(&session, new_max_amount)
+                    .is_err()
+                {
                     CapReductionRejectionReason::InvalidCapReduction
                 } else {
                     let contract = env.current_contract_address();
@@ -1642,6 +1638,7 @@ impl UptoSessionContract {
         session.status = SessionStatus::Rejected;
         session.finalized_ledger = Some(env.ledger().sequence());
         storage::write_session(&env, &session)?;
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_rejected(
             &env,
             &session_id,
@@ -1649,6 +1646,7 @@ impl UptoSessionContract {
             &session.buyer,
             &session.asset,
             refunded_amount,
+            event_sequence,
         );
         Ok(())
     }
@@ -1880,12 +1878,12 @@ impl UptoSessionContract {
         storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)
     }
 
-    pub fn get_immutable_session_terms_digest(
+    pub fn get_session_terms_digest(
         env: Env,
         session_id: BytesN<32>,
     ) -> Result<BytesN<32>, ContractError> {
-        let session = storage::read_session(&env, &session_id)
-            .ok_or(ContractError::SessionNotFound)?;
+        let session =
+            storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
         Ok(ids::immutable_session_terms_digest(
             &env,
             &session.id,
@@ -1985,6 +1983,7 @@ impl UptoSessionContract {
         session.expires_at_ledger = new_expires_at_ledger;
         storage::write_session(&env, &session)?;
 
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_expiry_extended(
             &env,
             &session_id,
@@ -1992,6 +1991,7 @@ impl UptoSessionContract {
             &session.seller,
             previous_expires_at_ledger,
             new_expires_at_ledger,
+            event_sequence,
         );
 
         Ok(())
@@ -2102,7 +2102,8 @@ fn recover_open_session(env: &Env, session: &mut Session) -> Result<(), Contract
     session.status = SessionStatus::Expired;
     session.finalized_ledger = Some(env.ledger().sequence());
     storage::write_session(env, session)?;
-    events::publish_session_recovered(env, session, refunded_amount);
+    let event_sequence = storage::take_next_session_event_sequence(env, &session.id)?;
+    events::publish_session_recovered(env, session, refunded_amount, event_sequence);
     Ok(())
 }
 

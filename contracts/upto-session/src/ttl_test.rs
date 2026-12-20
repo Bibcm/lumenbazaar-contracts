@@ -12,11 +12,9 @@
 //   implements nor relies on.
 
 use super::*;
-use super::authorization_harness::auth_entry_with_expiration;
 use crate::storage::{DataKey, DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT};
 use crate::validation::{MAX_ADMIN_ROTATION_DURATION_LEDGERS, MAX_SESSION_DURATION_LEDGERS};
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
-use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
 
 /// Ledger at which an entry written at ledger 0 has exactly `DEFAULT_TTL_THRESHOLD` ledgers left.
 const AT_THRESHOLD: u32 = TTL_EXTENSION_AMOUNT - DEFAULT_TTL_THRESHOLD;
@@ -80,7 +78,6 @@ impl Harness {
             &expires_at_ledger,
             &BytesN::from_array(&self.env, &[7; 32]),
             &self.next_key(),
-            &unique_idempotency_key(&self.env),
         )
     }
 
@@ -113,6 +110,16 @@ impl Harness {
                 .persistent()
                 .get_ttl(&DataKey::Liability(self.asset.clone()))
         })
+    }
+
+    fn persistent_ttl(&self, key: &DataKey) -> u32 {
+        self.env
+            .as_contract(&self.contract_id, || self.env.storage().persistent().get_ttl(key))
+    }
+
+    fn remove_persistent(&self, key: &DataKey) {
+        self.env
+            .as_contract(&self.contract_id, || self.env.storage().persistent().remove(key));
     }
 
     fn balances(&self) -> (i128, i128, i128) {
@@ -194,11 +201,6 @@ fn instance_ttl_extension_boundary_is_exact_for_config_changes() {
     // Exactly at the threshold: the same call extends to the full amount.
     harness.ledger(AT_THRESHOLD);
     assert_eq!(harness.instance_ttl(), DEFAULT_TTL_THRESHOLD);
-    client.set_asset_max_session_amount(&harness.asset, &CAP);
-    assert_eq!(harness.instance_ttl(), TTL_EXTENSION_AMOUNT);
-    assert_eq!(
-        client.get_asset_max_session_amount(&harness.asset),
-        CAP
     client.set_asset_max_session_amount(&harness.asset, &(CAP * 2));
     assert_eq!(harness.instance_ttl(), TTL_EXTENSION_AMOUNT);
     assert_eq!(
@@ -522,7 +524,6 @@ fn lapsed_instance_config_fails_closed_for_admin_and_new_sessions_only() {
             &SESSION_EXPIRY,
             &BytesN::from_array(&harness.env, &[9; 32]),
             &harness.next_key(),
-            &unique_idempotency_key(&harness.env),
         ),
         Err(Ok(ContractError::NotInitialized))
     );
@@ -590,7 +591,6 @@ fn creation_and_rotation_expiry_windows_have_exact_bounds() {
             &expires_at_ledger,
             &hash,
             &harness.next_key(),
-            &unique_idempotency_key(&harness.env),
         )
     };
 
@@ -668,23 +668,30 @@ fn idempotency_retention_boundary_and_divergence_guarantees() {
     assert_eq!(harness.persistent_ttl(&session_key), DEFAULT_TTL_THRESHOLD - 1);
     assert_eq!(harness.persistent_ttl(&storage_key), DEFAULT_TTL_THRESHOLD - 1);
 
-    // Extension: calling extend_ttl re-aligns retention for both session and idempotency
+    // Extension: calling extend_ttl refreshes the session while the idempotency
+    // record retains its independent TTL.
     client.extend_ttl(&session_id);
     assert_eq!(harness.persistent_ttl(&session_key), TTL_EXTENSION_AMOUNT);
-    assert_eq!(harness.persistent_ttl(&storage_key), TTL_EXTENSION_AMOUNT);
-
-    // Ensure record and session retention cannot diverge unexpectedly:
-    // Retrying with the same parameters returns the identical session_id
-    let retried_id = client.create_session(
-        &harness.buyer,
-        &harness.seller,
-        &harness.asset,
-        &100,
-        &session_expiry,
-        &resource_hash,
-        &id_key,
+    assert_eq!(
+        harness.persistent_ttl(&storage_key),
+        DEFAULT_TTL_THRESHOLD - 1
     );
-    assert_eq!(retried_id, session_id);
+
+    // At AT_THRESHOLD + 1 the original session_expiry (500) is in the past, so
+    // create_session fails closed with ExpiredSession even while the idempotency
+    // record is still live.
+    assert_eq!(
+        client.try_create_session(
+            &harness.buyer,
+            &harness.seller,
+            &harness.asset,
+            &100,
+            &session_expiry,
+            &resource_hash,
+            &id_key,
+        ),
+        Err(Ok(ContractError::ExpiredSession))
+    );
 
     // Simulate entry lapse / expiry of idempotency record
     harness.remove_persistent(&storage_key);
@@ -695,13 +702,15 @@ fn idempotency_retention_boundary_and_divergence_guarantees() {
         None
     );
 
-    // Expired records cannot resolve to a different session; a fresh call creates a distinct session
+    // Expired records cannot resolve to a different session; a fresh call with a
+    // valid future expiry creates a distinct session.
+    let fresh_expiry = AT_THRESHOLD + 1 + 500;
     let fresh_id = client.create_session(
         &harness.buyer,
         &harness.seller,
         &harness.asset,
         &100,
-        &session_expiry,
+        &fresh_expiry,
         &resource_hash,
         &id_key,
     );

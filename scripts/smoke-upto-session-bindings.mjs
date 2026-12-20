@@ -100,7 +100,7 @@ if (bindings.ContractError?.[36]?.message !== "CreationPaused") {
 if (bindings.ContractError?.[37]?.message !== "OperationalStateUnchanged") {
   throw new Error("Expected complete operational state error mapping");
 }
-if (bindings.ContractError?.[50]?.message !== "SessionRejected") {
+if (bindings.ContractError?.[54]?.message !== "SessionRejected") {
   throw new Error("Expected SessionRejected error mapping");
 }
 if (packageJson.version !== "3.0.0") {

@@ -140,22 +140,49 @@ administrator-rotation, and creation pause/resume events use version `3`.
 Every public event carries exactly one indexed topic so an indexer can subscribe on
 a stable prefix plus a bounded value, then branch on the `event_version` field in the
 data map. Session lifecycle events use the session id (a 32-byte `BytesN<32>`) as the
-topic and event version `2`; asset, cap, and administrator events use the relevant
-32-byte address and event version `3`.
+topic, event version `3`, and a 1-based monotonic per-session `event_sequence: u64`
+field so consumers can deterministically order multiple lifecycle events for the same
+session even within the same ledger. Asset, cap, and administrator events use the
+relevant 32-byte address and event version `3` (or `1` for newer v3 admin additions).
 
-| Event | Prefix topic | Indexed topic | Topic bound | Event version |
-| --- | --- | --- | --- | --- |
-| `SessionCreated` | `session_created` | `session_id` | 32 bytes | 2 |
-| `SessionSettled` | `session_settled` | `session_id` | 32 bytes | 2 |
-| `SessionCancelled` | `session_cancelled` | `session_id` | 32 bytes | 2 |
-| `SessionRecovered` | `session_recovered` | `session_id` | 32 bytes | 2 |
-| `AssetActivated` | `asset_activated` | `asset` | 32-byte address | 3 |
-| `AssetDeprecated` | `asset_deprecated` | `asset` | 32-byte address | 3 |
-| `AssetRemoved` | `asset_removed` | `asset` | 32-byte address | 3 |
-| `AssetSessionCapUpdated` | `asset_session_cap_updated` | `asset` | 32-byte address | 3 |
-| `AdminRotationProposed` | `admin_rotation_proposed` | `pending_admin` | 32-byte address | 3 |
-| `AdminRotationAccepted` | `admin_rotation_accepted` | `new_admin` | 32-byte address | 3 |
-| `AdminRotationCancelled` | `admin_rotation_cancelled` | `pending_admin` | 32-byte address | 3 |
+| Event | Prefix topic | Indexed topic | Topic bound | Event version | Per-session sequence |
+| --- | --- | --- | --- | --- | --- |
+| `SessionCreated` | `session_created` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (starts at `1`) |
+| `SessionCapReduced` | `session_cap_reduced` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (`+1` per event) |
+| `SessionExpiryExtended` | `session_expiry_extended` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (`+1` per event) |
+| `SessionSettled` | `session_settled` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (`+1` per event) |
+| `SessionCancelled` | `session_cancelled` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (`+1` per event) |
+| `SessionRejected` | `session_rejected` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (`+1` per event) |
+| `SessionRecovered` | `session_recovered` | `session_id` | 32 bytes | 3 | `event_sequence: u64` (`+1` per event) |
+| `AssetActivated` | `asset_activated` | `asset` | 32-byte address | 3 | n/a |
+| `AssetDeprecated` | `asset_deprecated` | `asset` | 32-byte address | 3 | n/a |
+| `AssetRemoved` | `asset_removed` | `asset` | 32-byte address | 3 | n/a |
+| `AssetSessionCapUpdated` | `asset_session_cap_updated` | `asset` | 32-byte address | 3 | n/a |
+| `AdminRotationProposed` | `admin_rotation_proposed` | `pending_admin` | 32-byte address | 3 | n/a |
+| `AdminRotationAccepted` | `admin_rotation_accepted` | `new_admin` | 32-byte address | 3 | n/a |
+| `AdminRotationCancelled` | `admin_rotation_cancelled` | `pending_admin` | 32-byte address | 3 | n/a |
+
+### Lifecycle Event Sequence Rules and Compatibility
+
+- **Initialization and advancement**: Each session has a persistent `u64` counter
+  stored under `DataKey::SessionEventSequence(session_id)`. `SessionCreated` advances
+  the counter from `0` to `1` and emits `event_sequence: 1`. Every subsequent
+  mutating lifecycle event on that session (`SessionCapReduced`,
+  `SessionExpiryExtended`, `SessionSettled`, `SessionCancelled`, `SessionRejected`,
+  `SessionRecovered`) atomically increments the counter by `1` (`2`, `3`, ...).
+- **Retry and idempotency guarantees**: Idempotent `create_session` replays return
+  the existing `session_id` without emitting an event or advancing the counter.
+  Rejected, unauthorized, conflicting, or duplicate batch-recovery calls revert or
+  skip without emitting an event, so retries cannot emit duplicate sequence values.
+- **Overflow behavior**: Counter updates use checked arithmetic and fail closed with
+  `ContractError::CounterOverflow` if the counter has reached `u64::MAX`, without
+  mutating state or emitting an event.
+- **v2 to v3 compatibility and migration**: Consumers must branch on `event_version`.
+  Historical v2 session events (`event_version: 2`) do not include `event_sequence`
+  and remain routed to v2 contract IDs. All v3 session lifecycle events carry
+  `event_version: 3` and `event_sequence: u64`. If a session record exists without a
+  `SessionEventSequence` entry, the counter defaults to `0` so the next emitted event
+  receives `1`.
 
 The layout is bounded: at most four topics per event, each topic a 32-byte session
 id or address key, and the `event_version` field is always `u32`. No unbounded or

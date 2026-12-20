@@ -15,7 +15,10 @@ export interface SimulatedTransactionLike {
   };
 }
 
-/** Builds and simulates a call. This helper has no signing or submission API. */
+/**
+ * Builds and simulates a generated-client call without accepting a signer and
+ * without submitting anything to RPC.
+ */
 export async function simulateContractCall<T extends SimulatedTransactionLike>(
   assemble: () => Promise<T>,
 ): Promise<SimulationOutcome<T>> {

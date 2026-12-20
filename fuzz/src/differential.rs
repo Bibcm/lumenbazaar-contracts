@@ -359,6 +359,12 @@ pub fn run_differential_trace(trace: &DiffTraceV1) {
                 } else {
                     admin3.clone()
                 };
+                let idempotency_key = {
+                    let mut bytes = [0u8; 32];
+                    bytes[..8].copy_from_slice(&(step_idx as u64).to_be_bytes());
+                    bytes[8] = 0x55;
+                    BytesN::from_array(&env, &bytes)
+                };
                 let res = client
                     .mock_auths(&[MockAuth {
                         address: &auth_addr,
@@ -372,6 +378,7 @@ pub fn run_differential_trace(trace: &DiffTraceV1) {
                                 cap_amount,
                                 expires_at,
                                 resource_hash.clone(),
+                                idempotency_key.clone(),
                             )
                                 .into_val(&env),
                             sub_invokes: &[MockAuthInvoke {
@@ -390,6 +397,7 @@ pub fn run_differential_trace(trace: &DiffTraceV1) {
                         &cap_amount,
                         &expires_at,
                         &resource_hash,
+                        &idempotency_key,
                     );
                 match res {
                     Ok(Ok(id)) => {

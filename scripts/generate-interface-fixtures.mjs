@@ -67,18 +67,27 @@ if (events.map((event) => event.name).join(",") !== expectedEventNames.join(",")
   throw new Error("Canonical spec public event set changed.");
 }
 if (
-  errorEntry.udt_error_enum_v0.cases.length !== 60 ||
+  errorEntry.udt_error_enum_v0.cases.length !== 64 ||
   errorEntry.udt_error_enum_v0.cases
     .map((entry) => entry.value)
     .sort((left, right) => left - right)
     .some((value, index) => value !== index + 1)
 ) {
-  throw new Error("ContractError golden mapping must contain contiguous codes 1 through 60.");
+  throw new Error("ContractError golden mapping must contain contiguous codes 1 through 64.");
 }
 for (const event of events) {
   const version = event.fields.find((field) => field.name === "event_version");
   if (version?.type !== "u32") {
     throw new Error(`${event.name} is missing its u32 event_version field.`);
+  }
+  const hasSessionTopic = event.fields.some(
+    (field) => field.location === "topic_list" && field.name === "session_id",
+  );
+  if (hasSessionTopic) {
+    const sequence = event.fields.find((field) => field.name === "event_sequence");
+    if (sequence?.type !== "u64") {
+      throw new Error(`${event.name} is missing its u64 event_sequence field.`);
+    }
   }
 }
 if (!methods.includes("interface_version")) {

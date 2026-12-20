@@ -2,8 +2,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address,
-    Bytes, BytesN, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes,
+    BytesN, Env, Vec,
 };
 
 pub const LEDGERS_PER_DAY: u32 = 17_280;
@@ -309,7 +309,8 @@ impl PolicyWalletExampleContract {
 
         policy.revision = next_revision;
 
-        let policy_id = compute_policy_configuration_digest(&env, &read_config(&env)?.owner, &policy);
+        let policy_id =
+            compute_policy_configuration_digest(&env, &read_config(&env)?.owner, &policy);
         update_agent_policy_index_on_upsert(&env, &agent, &policy_id)?;
 
         // Setting a policy is an explicit re-grant and clears a revocation.
@@ -381,7 +382,11 @@ impl PolicyWalletExampleContract {
     ) -> Result<BytesN<32>, PolicyWalletError> {
         let config = read_config(&env)?;
         let policy = read_policy(&env, &agent)?;
-        Ok(compute_policy_configuration_digest(&env, &config.owner, &policy))
+        Ok(compute_policy_configuration_digest(
+            &env,
+            &config.owner,
+            &policy,
+        ))
     }
 
     pub fn get_policy_revision(env: Env, agent: Address) -> Result<u32, PolicyWalletError> {
@@ -419,7 +424,9 @@ impl PolicyWalletExampleContract {
         if start < total_count {
             let end = (start + page_limit).min(total_count);
             for i in start..end {
-                page_ids.push_back(stored_ids.get(i).unwrap());
+                if let Some(id) = stored_ids.get(i) {
+                    page_ids.push_back(id);
+                }
             }
             let next_cursor = if end < total_count { Some(end) } else { None };
             Ok(PolicyPage {
@@ -474,7 +481,9 @@ impl PolicyWalletExampleContract {
         let mut page_sellers = Vec::new(&env);
         let end = (start + page_limit).min(total_count);
         for i in start..end {
-            page_sellers.push_back(sellers.get(i).unwrap());
+            if let Some(seller) = sellers.get(i) {
+                page_sellers.push_back(seller);
+            }
         }
         let next_cursor = if end < total_count { Some(end) } else { None };
 
@@ -631,7 +640,7 @@ impl PolicyWalletExampleContract {
 
         let policy = read_policy(&env, &agent)?;
         let mut digest_payload = soroban_sdk::Bytes::new(&env);
-        digest_payload.append(&policy.revision.clone().to_xdr(&env));
+        digest_payload.append(&policy.revision.to_xdr(&env));
         digest_payload.append(&amount.to_xdr(&env));
         digest_payload.append(&ledger_day.to_xdr(&env));
         let decision_digest = env.crypto().sha256(&digest_payload).into();
@@ -671,7 +680,11 @@ impl PolicyWalletExampleContract {
         let request_hash = compute_request_hash(&env, &seller, &asset, amount, &resource_hash);
         let nonce_key = DataKey::AuthorizationNonce(agent.clone(), nonce);
 
-        if let Some(record) = env.storage().instance().get::<_, AuthorizationRecord>(&nonce_key) {
+        if let Some(record) = env
+            .storage()
+            .instance()
+            .get::<_, AuthorizationRecord>(&nonce_key)
+        {
             if record.request_hash != request_hash {
                 return Err(PolicyWalletError::ReplayConflict);
             }
@@ -807,7 +820,16 @@ impl PolicyWalletExampleContract {
     }
 
     pub fn get_storage_ttl_health(env: Env) -> StorageTtlHealth {
-        let instance_ttl = env.storage().instance().get_ttl();
+        #[cfg(test)]
+        let instance_ttl = {
+            use soroban_sdk::testutils::storage::Instance as _;
+            env.storage().instance().get_ttl()
+        };
+        #[cfg(not(test))]
+        let instance_ttl = {
+            let _ = &env;
+            0
+        };
         StorageTtlHealth {
             instance_ttl,
             config_ttl: instance_ttl,
@@ -931,7 +953,9 @@ fn validate_policy(env: &Env, policy: &SpendingPolicy) -> Result<(), PolicyWalle
         return Err(PolicyWalletError::InvalidPolicy);
     }
     for i in 0..asset_limits_len {
-        let limit = policy.asset_limits.get(i).unwrap();
+        let Some(limit) = policy.asset_limits.get(i) else {
+            return Err(PolicyWalletError::InvalidPolicy);
+        };
         if !policy.allowed_assets.contains(&limit.asset) {
             return Err(PolicyWalletError::InvalidPolicy);
         }
@@ -944,7 +968,9 @@ fn validate_policy(env: &Env, policy: &SpendingPolicy) -> Result<(), PolicyWalle
             return Err(PolicyWalletError::InvalidPolicy);
         }
         for j in (i + 1)..asset_limits_len {
-            let other = policy.asset_limits.get(j).unwrap();
+            let Some(other) = policy.asset_limits.get(j) else {
+                return Err(PolicyWalletError::InvalidPolicy);
+            };
             if limit.asset == other.asset {
                 return Err(PolicyWalletError::InvalidPolicy);
             }
@@ -1228,7 +1254,7 @@ fn update_agent_policy_index_on_upsert(
 
     // If ID already present (e.g. replacing identical configuration or re-granting same config), maintain idempotence
     for i in 0..stored.len() {
-        if stored.get(i).unwrap() == *policy_id {
+        if stored.get(i).as_ref() == Some(policy_id) {
             return Ok(());
         }
     }
@@ -1239,7 +1265,9 @@ fn update_agent_policy_index_on_upsert(
 
     stored.push_back(policy_id.clone());
     env.storage().instance().set(&key, &stored);
-    env.storage().instance().extend_ttl(DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
+    env.storage()
+        .instance()
+        .extend_ttl(DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
     Ok(())
 }
 

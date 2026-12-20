@@ -223,7 +223,6 @@ fn build_policy(env: &Env, actors: &Actors, spec: &PolicySpec) -> SpendingPolicy
         seller_limits,
         asset_limits,
         resource_limits,
-        revision: 0,
     }
 }
 
@@ -786,25 +785,55 @@ fn policy_active_window_status_matches_authorization_and_revocation() {
 }
 
 /// Helper strategy for generating 3 agent policies with distinct limits.
-fn three_agent_policies_strategy() -> impl Strategy<Value = [PolicySpec; 3]> {
-    (policy_strategy(), policy_strategy(), policy_strategy())
+fn three_agent_policies_strategy() -> BoxedStrategy<[PolicySpec; 3]> {
+    (
+        policy_strategy().boxed(),
+        policy_strategy().boxed(),
+        policy_strategy().boxed(),
+    )
         .prop_map(|(p1, p2, p3)| [p1, p2, p3])
+        .boxed()
 }
 
 /// Helper strategy for multi-agent interleaved action steps.
-fn multi_agent_steps_strategy() -> impl Strategy<Value = std::vec::Vec<(u8, Step)>> {
-    collection::vec((0_u8..3, (
-        0_u8..6,
-        1_u32..50,
-        0_u8..=(SELLERS as u8),
-        0_u8..=(ASSETS as u8),
-        0_u8..=(RESOURCES as u8),
-        0_u8..10,
-        any::<i128>(),
-        any::<bool>(),
-    ).prop_map(|(agent, (advance, advance_by, seller, asset, resource, amount, raw_amount, authorize))| {
-        (agent, Step { advance, advance_by, seller, asset, resource, amount, raw_amount, authorize })
-    })), 3..30)
+fn multi_agent_steps_strategy() -> BoxedStrategy<std::vec::Vec<(u8, Step)>> {
+    collection::vec(
+        (
+            0_u8..3,
+            (
+                0_u8..6,
+                1_u32..50,
+                0_u8..=(SELLERS as u8),
+                0_u8..=(ASSETS as u8),
+                0_u8..=(RESOURCES as u8),
+                0_u8..10,
+                any::<i128>(),
+                any::<bool>(),
+            ),
+        )
+            .prop_map(
+                |(
+                    agent,
+                    (advance, advance_by, seller, asset, resource, amount, raw_amount, authorize),
+                )| {
+                    (
+                        agent,
+                        Step {
+                            advance,
+                            advance_by,
+                            seller,
+                            asset,
+                            resource,
+                            amount,
+                            raw_amount,
+                            authorize,
+                        },
+                    )
+                },
+            ),
+        3..30,
+    )
+    .boxed()
 }
 
 proptest! {
@@ -878,7 +907,7 @@ proptest! {
             let before_storage = snapshot(&env, &wallet);
             let checked = defined(client.try_check_payment(args.0, args.1, args.2, args.3, args.4));
             prop_assert_eq!(checked, expected);
-            prop_assert_eq!(snapshot(&env, &wallet), before_storage);
+            prop_assert_eq!(snapshot(&env, &wallet), before_storage.clone());
 
             if step.authorize {
                 let authorized = defined(client.try_authorize_payment(args.0, args.1, args.2, args.3, args.4));
@@ -886,7 +915,7 @@ proptest! {
                 if authorized.is_ok() {
                     models[idx].record(ledger, seller, resource, amount);
                 } else {
-                    prop_assert_eq!(snapshot(&env, &wallet), before_storage);
+                    prop_assert_eq!(snapshot(&env, &wallet), before_storage.clone());
                 }
             }
 
@@ -1014,7 +1043,7 @@ fn p10_counter_arithmetic_boundaries_and_rollover() {
 
     // Day rollover: advance ledger by LEDGERS_PER_DAY
     let next_day_ledger = env.ledger().sequence() + LEDGERS_PER_DAY;
-    env.ledger().with_mut(|l| l.sequence = next_day_ledger);
+    env.ledger().with_mut(|l| l.sequence_number = next_day_ledger);
 
     // Counters reset on the new day
     assert_eq!(client.authorized_count_today(&actors.agent), 0);

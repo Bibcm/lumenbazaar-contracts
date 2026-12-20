@@ -637,6 +637,12 @@
         {
           "doc": "",
           "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "location": "data",
           "name": "refunded_amount",
           "type": "i128"
         }
@@ -698,6 +704,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         }
       ],
       "prefix_topics": [
@@ -771,6 +783,12 @@
         {
           "doc": "",
           "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "location": "data",
           "name": "escrowed_amount",
           "type": "i128"
         }
@@ -826,6 +844,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         }
       ],
       "prefix_topics": [
@@ -867,6 +891,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         },
         {
           "doc": "",
@@ -936,6 +966,12 @@
         {
           "doc": "",
           "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "location": "data",
           "name": "refunded_amount",
           "type": "i128"
         }
@@ -995,6 +1031,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         },
         {
           "doc": "",
@@ -1113,6 +1155,43 @@
               }
             },
             "ok_type": "void"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "session_ids",
+          "type": {
+            "vec": {
+              "element_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        }
+      ],
+      "name": "audit_session_index_consistency",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "SessionIndexAuditResult"
+              }
+            }
           }
         }
       ]
@@ -1395,6 +1474,29 @@
   {
     "function_v0": {
       "doc": "",
+      "inputs": [],
+      "name": "get_admin_rotation_status",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "AdminRotationStatus"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
       "inputs": [
         {
           "doc": "",
@@ -1426,6 +1528,35 @@
           "type": "address"
         }
       ],
+      "name": "get_asset_cap_increase_status",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "CapIncreaseStatusResponse"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
       "name": "get_asset_exposure_ceiling",
       "outputs": [
         {
@@ -1436,6 +1567,35 @@
               }
             },
             "ok_type": "i128"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
+      "name": "get_asset_exposure_headroom",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "AssetExposureHeadroom"
+              }
+            }
           }
         }
       ]
@@ -1599,6 +1759,40 @@
               }
             },
             "ok_type": "i128"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "buyer",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
+      "name": "get_buyer_exposure_headroom",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "BuyerExposureHeadroom"
+              }
+            }
           }
         }
       ]
@@ -1858,6 +2052,40 @@
           "doc": "",
           "name": "seller",
           "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        }
+      ],
+      "name": "get_seller_exposure_headroom",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "SellerExposureHeadroom"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "seller",
+          "type": "address"
         }
       ],
       "name": "get_seller_open_sessions",
@@ -2036,19 +2264,19 @@
   },
   {
     "function_v0": {
-      "doc": "Read-only solvency snapshot for a caller-supplied list of one to\\n`MAX_SOLVENCY_QUERY_ASSETS` assets. Results preserve input order.\\nDuplicates are evaluated independently and returned once per\\noccurrence. Assets unknown to this deployment are reported as\\n`Unknown` with zero values and are never called, so arbitrary\\ncontracts cannot be invoked. `surplus` is `balance - liability`\\n(negative when underfunded).",
+      "doc": "",
       "inputs": [
         {
           "doc": "",
-          "name": "assets",
+          "name": "session_id",
           "type": {
-            "vec": {
-              "element_type": "address"
+            "bytes_n": {
+              "n": 32
             }
           }
         }
       ],
-      "name": "get_solvency",
+      "name": "get_session_terms_digest",
       "outputs": [
         {
           "result": {
@@ -2058,12 +2286,8 @@
               }
             },
             "ok_type": {
-              "vec": {
-                "element_type": {
-                  "udt": {
-                    "name": "AssetSolvency"
-                  }
-                }
+              "bytes_n": {
+                "n": 32
               }
             }
           }
@@ -2259,6 +2483,100 @@
               }
             },
             "ok_type": "void"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "session_id",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "name": "preview_cancel",
+      "outputs": [
+        {
+          "udt": {
+            "name": "CancellationPreview"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "session_ids",
+          "type": {
+            "vec": {
+              "element_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        }
+      ],
+      "name": "preview_recover_expired_batch",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "vec": {
+                "element_type": {
+                  "udt": {
+                    "name": "BatchRecoveryResult"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "session_id",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "new_max_amount",
+          "type": "i128"
+        }
+      ],
+      "name": "preview_reduce_session_cap",
+      "outputs": [
+        {
+          "udt": {
+            "name": "CapReductionPreview"
           }
         }
       ]
@@ -3151,6 +3469,30 @@
       "fields": [
         {
           "doc": "",
+          "name": "ceiling",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "exposure",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "headroom",
+          "type": "i128"
+        }
+      ],
+      "lib": "",
+      "name": "AssetExposureHeadroom"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
           "name": "asset",
           "type": "address"
         },
@@ -3385,6 +3727,30 @@
       "fields": [
         {
           "doc": "",
+          "name": "ceiling",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "exposure",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "headroom",
+          "type": "i128"
+        }
+      ],
+      "lib": "",
+      "name": "BuyerExposureHeadroom"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
           "name": "open",
           "type": "u32"
         },
@@ -3409,6 +3775,39 @@
       "fields": [
         {
           "doc": "",
+          "name": "eligible",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "is_expired",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "refundable_amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "rejection_reason",
+          "type": {
+            "udt": {
+              "name": "CancellationRejectionReason"
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "CancellationPreview"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
           "name": "active_at_ledger",
           "type": "u32"
         },
@@ -3425,6 +3824,99 @@
       ],
       "lib": "",
       "name": "CapIncreaseProposal"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "active_at_ledger",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "expires_at_ledger",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "is_ready",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "proposed_max_amount",
+          "type": {
+            "option": {
+              "value_type": "i128"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "status",
+          "type": {
+            "udt": {
+              "name": "CapIncreaseStatus"
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "CapIncreaseStatusResponse"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "eligible",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "exposure_reduction",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "is_expired",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "new_max_amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "refund_amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "rejection_reason",
+          "type": {
+            "udt": {
+              "name": "CapReductionRejectionReason"
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "CapReductionPreview"
     }
   },
   {
@@ -3542,6 +4034,38 @@
       "fields": [
         {
           "doc": "",
+          "name": "ceiling",
+          "type": {
+            "option": {
+              "value_type": "i128"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "exposure",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "headroom",
+          "type": {
+            "option": {
+              "value_type": "i128"
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "SellerExposureHeadroom"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
           "name": "asset",
           "type": "address"
         },
@@ -3646,6 +4170,65 @@
       ],
       "lib": "",
       "name": "Session"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "audited_count",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "is_consistent",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "mismatches",
+          "type": {
+            "vec": {
+              "element_type": {
+                "udt": {
+                  "name": "SessionIndexMismatch"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "SessionIndexAuditResult"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "category",
+          "type": {
+            "udt": {
+              "name": "AuditIndexCategory"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "session_id",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "SessionIndexMismatch"
     }
   },
   {
@@ -3860,9 +4443,49 @@
           }
         }
       ],
-      "doc": "",
       "lib": "",
       "name": "TerminalEvidenceDigest"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NoProposal"
+          }
+        },
+        {
+          "tuple_v0": {
+            "doc": "",
+            "name": "Active",
+            "type": [
+              {
+                "udt": {
+                  "name": "AdminRotation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "tuple_v0": {
+            "doc": "",
+            "name": "Expired",
+            "type": [
+              {
+                "udt": {
+                  "name": "AdminRotation"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "AdminRotationStatus"
     }
   },
   {
@@ -3911,6 +4534,51 @@
       "doc": "",
       "lib": "",
       "name": "AssetStatus"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "ResourceCommitment"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "UsageCommitment"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "SellerStateCount"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "BuyerOpenSessions"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "SellerOpenSessions"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "SessionNotFound"
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "AuditIndexCategory"
     }
   },
   {
@@ -4002,6 +4670,159 @@
       "doc": "",
       "lib": "",
       "name": "BatchSessionStatus"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "None"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NotFound"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadySettled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyCancelled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyExpired"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyRejected"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Expired"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "EscrowUnderfunded"
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "CancellationRejectionReason"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Missing"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Waiting"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Ready"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Expired"
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "CapIncreaseStatus"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "None"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NotFound"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadySettled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyCancelled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyExpired"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyRejected"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Expired"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "InvalidCapReduction"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "EscrowUnderfunded"
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "CapReductionRejectionReason"
     }
   },
   {
@@ -4203,6 +5024,12 @@
           "void_v0": {
             "doc": "",
             "name": "EscrowUnderfunded"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "UnsupportedScheme"
           }
         }
       ],

@@ -64,6 +64,10 @@ export const ERROR_CATEGORIES = {
   BuyerExposureUnderflow: "state",
   SequenceExhausted: "state",
   IdempotencyConflict: "state",
+  CounterOverflow: "state",
+  CounterUnderflow: "state",
+  CommitmentIndexFull: "state",
+  InvalidStateTransition: "state",
 };
 
 /**

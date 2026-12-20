@@ -491,6 +491,118 @@ export const METHOD_METADATA = Object.freeze({
       "[Storage Lifecycle](../../docs/storage-lifecycle.md)",
     ],
   },
+  audit_session_index_consistency: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Audits a bounded batch of sessions for secondary index consistency without mutating state.",
+    links: ["[Storage Lifecycle](../../docs/storage-lifecycle.md)"],
+  },
+  get_admin_rotation_status: {
+    category: "Governance & Admin Rotation",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns whether administrator rotation has no proposal, an active proposal, or an expired proposal.",
+    links: ["[Handoff: Admin Rotation](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_asset_cap_increase_status: {
+    category: "Asset Cap & Exposure Policy",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the lifecycle status and readiness of a pending per-asset session cap increase proposal.",
+    links: ["[Handoff: Asset Cap Policy](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_asset_exposure_headroom: {
+    category: "Asset Cap & Exposure Policy",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the configured exposure ceiling, current liability, and remaining headroom for an asset.",
+    links: ["[Handoff: Exposure Ceilings](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_buyer_exposure_headroom: {
+    category: "Asset Cap & Exposure Policy",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the buyer exposure ceiling, current open exposure, and remaining headroom for a buyer and asset.",
+    links: ["[Handoff: Exposure Ceilings](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_buyer_session_count: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the versioned count of open and total sessions created by a buyer.",
+    links: ["[Storage Lifecycle](../../docs/storage-lifecycle.md)"],
+  },
+  get_initialization_digest: {
+    category: "Governance & Admin Rotation",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the immutable configuration digest captured during contract initialization.",
+    links: ["[Handoff: Configuration](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_seller_exposure_headroom: {
+    category: "Asset Cap & Exposure Policy",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the optional seller exposure ceiling, current exposure, and remaining headroom for a seller and asset.",
+    links: ["[Handoff: Exposure Ceilings](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_seller_session_counts: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns versioned per-lifecycle-state session counts for a seller.",
+    links: ["[Storage Lifecycle](../../docs/storage-lifecycle.md)"],
+  },
+  get_session_state_counts: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns versioned contract-wide session counts across all lifecycle states.",
+    links: ["[Storage Lifecycle](../../docs/storage-lifecycle.md)"],
+  },
+  get_session_terms_digest: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the immutable domain-separated digest of a session's core terms.",
+    links: ["[Handoff: Session Queries](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  get_sessions_by_commitment: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns the bounded list of session IDs indexed under a resource or usage commitment.",
+    links: ["[Storage Lifecycle](../../docs/storage-lifecycle.md)"],
+  },
+  get_terminal_evidence: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Returns a versioned terminal evidence digest for a finalized session, or Nonterminal while open.",
+    links: ["[Handoff: Session Queries](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  preview_cancel: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Simulates cancellation eligibility, refundable amount, and rejection reason without mutating state.",
+    links: ["[Handoff: Session Exits](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  preview_recover_expired_batch: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Simulates batch expiry recovery eligibility and refund amounts without mutating state.",
+    links: ["[Handoff: Session Exits](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
+  preview_reduce_session_cap: {
+    category: "Session Queries & Views",
+    authorization: "None (read-only)",
+    securitySensitive: false,
+    summary: "Simulates session cap reduction eligibility, refund amount, and exposure reduction without mutating state.",
+    links: ["[Handoff: Session Exits](../../docs/backend-integration-handoff.md#upto-session-functions)"],
+  },
 });
 
 export function formatSpecType(typeDef) {
@@ -780,7 +892,7 @@ export function generateBindingApiReference({
   lines.push("## Events Reference");
   lines.push("");
   lines.push(
-    "Every event publishes one prefix topic (`Symbol`) and one bounded 32-byte indexed topic (`session_id` or `Address`), plus a data map containing `event_version: u32`. See [Indexed Event Topics](../../docs/backend-integration-handoff.md#indexed-event-topics).",
+    "Every event publishes one prefix topic (`Symbol`) and one bounded 32-byte indexed topic (`session_id` or `Address`), plus a data map containing `event_version: u32`. All session lifecycle events also include a 1-based monotonic per-session `event_sequence: u64` (`event_version: 3`). See [Indexed Event Topics](../../docs/backend-integration-handoff.md#indexed-event-topics).",
   );
   lines.push("");
   lines.push("| Event | Prefix Topic | Indexed Topic | Data Fields | Compatibility |");
@@ -788,14 +900,16 @@ export function generateBindingApiReference({
   for (const ev of v3Events) {
     const prefix = ev.prefixTopics.map((t) => `\`${t}\``).join(", ");
     const topicFields = ev.fields
-      .filter((f) => f.location === "topic")
+      .filter((f) => f.location === "topic_list" || f.location === "topic")
       .map((f) => `\`${f.name}: ${formatSpecType(f.type)}\``)
       .join("<br>");
     const dataFields = ev.fields
       .filter((f) => f.location === "data")
       .map((f) => `\`${f.name}: ${formatSpecType(f.type)}\``)
       .join("<br>");
-    const compat = v2EventSet.has(ev.name) ? "v2 + v3 (`event_version: 2`)" : "v3 addition (`event_version: 1` or `3`)";
+    const compat = v2EventSet.has(ev.name)
+      ? "v2 (`event_version: 2`) -> v3 (`event_version: 3`, `event_sequence`)"
+      : "v3 addition (`event_version: 1` or `3`)";
     lines.push(`| \`${ev.name}\` | ${prefix} | ${topicFields} | ${dataFields} | ${compat} |`);
   }
 

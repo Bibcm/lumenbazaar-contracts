@@ -31,6 +31,53 @@
     }
   },
   {
+    "event_v0": {
+      "data_format": "map",
+      "doc": "",
+      "lib": "",
+      "name": "PolicyDecisionCommitted",
+      "params": [
+        {
+          "doc": "",
+          "location": "topic_list",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "location": "topic_list",
+          "name": "seller",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "decision_digest",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "ledger_day",
+          "type": "u32"
+        }
+      ],
+      "prefix_topics": [
+        "policy_decision_committed"
+      ]
+    }
+  },
+  {
     "function_v0": {
       "doc": "",
       "inputs": [],
@@ -93,6 +140,68 @@
               }
             },
             "ok_type": "void"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Authorizes a payment while binding a caller-provided nonce to prevent replay attacks\\nor duplicate consumption.\\n\\n- If the nonce was not previously seen for this agent, validates and consumes policy allowances,\\nrecording the authorization under the nonce. Returns `PaymentAuthorizationOutcome { replayed: false, ... }`.\\n- If the exact same request is resubmitted with the same nonce, returns `PaymentAuthorizationOutcome { replayed: true, ... }`\\ndeterministically without re-deducting spend or authorization counts.\\n- If the nonce is reused for a distinct request (different seller, asset, amount, or resource hash),\\nfails with `PolicyWalletError::ReplayConflict`.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "seller",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "resource_hash",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "nonce",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "name": "authorize_payment_with_nonce",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "PolicyWalletError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "PaymentAuthorizationOutcome"
+              }
+            }
           }
         }
       ]
@@ -223,6 +332,133 @@
   },
   {
     "function_v0": {
+      "doc": "Returns a paginated view of policy IDs assigned to a specific agent.\\nResults are deterministically ordered and bounded by MAX_POLICY_PAGE_SIZE.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "cursor",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        }
+      ],
+      "name": "get_agent_policies",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "PolicyWalletError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "PolicyPage"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Returns a paginated view of configured allowed sellers for an agent's policy.\\nResults are deterministically ordered matching the configured allowlist\\nand page size is bounded by MAX_POLICY_PAGE_SIZE. Oversized pages and invalid\\ncursors (cursor > total_count) are rejected.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "cursor",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        }
+      ],
+      "name": "get_allowed_sellers",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "PolicyWalletError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "SellerAllowlistPage"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Queries the recorded replay outcome for a given agent and authorization nonce.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "nonce",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "name": "get_authorization_nonce",
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "AuthorizationRecord"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
       "doc": "",
       "inputs": [],
       "name": "get_config",
@@ -312,6 +548,35 @@
   },
   {
     "function_v0": {
+      "doc": "Queries the versioned, domain-separated cryptographic digest of an agent's active policy configuration.\\nThe digest binds policy owner, limits, validity windows, allowlists, and contract identity.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        }
+      ],
+      "name": "get_policy_configuration_digest",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "PolicyWalletError"
+              }
+            },
+            "ok_type": {
+              "bytes_n": {
+                "n": 32
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
       "doc": "",
       "inputs": [
         {
@@ -357,6 +622,49 @@
   },
   {
     "function_v0": {
+      "doc": "Read-only status query reporting whether an agent's policy is Pending, Active,\\nExpired, or Revoked at the current ledger sequence, alongside the policy's\\nactive window and the next ledger boundary. Revocation takes precedence.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        }
+      ],
+      "name": "get_policy_status",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "PolicyWalletError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "PolicyActiveWindowStatus"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "inputs": [],
+      "name": "get_storage_ttl_health",
+      "outputs": [
+        {
+          "udt": {
+            "name": "StorageTtlHealth"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
       "doc": "",
       "inputs": [
         {
@@ -380,6 +688,50 @@
               }
             },
             "ok_type": "void"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Read-only decision explaining whether a proposed payment would satisfy\\nthe current wallet policy without mutating daily counters or extending TTL.",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "agent",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "seller",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "resource_hash",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "name": "preview_payment",
+      "outputs": [
+        {
+          "udt": {
+            "name": "PolicyPreviewResult"
           }
         }
       ]
@@ -683,11 +1035,83 @@
           "doc": "",
           "name": "RevisionOverflow",
           "value": 21
+        },
+        {
+          "doc": "",
+          "name": "ReplayConflict",
+          "value": 22
+        },
+        {
+          "doc": "",
+          "name": "InvalidPageLimit",
+          "value": 23
+        },
+        {
+          "doc": "",
+          "name": "PolicyIndexFull",
+          "value": 24
+        },
+        {
+          "doc": "",
+          "name": "InvalidCursor",
+          "value": 25
         }
       ],
       "doc": "",
       "lib": "",
       "name": "PolicyWalletError"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "max_amount_per_day",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "max_amount_per_payment",
+          "type": "i128"
+        }
+      ],
+      "lib": "",
+      "name": "AssetSpendingLimit"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "authorized_at_ledger",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "request_hash",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "AuthorizationRecord"
     }
   },
   {
@@ -707,6 +1131,126 @@
       ],
       "lib": "",
       "name": "OwnerRotation"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "authorized_at_ledger",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "replayed",
+          "type": "bool"
+        }
+      ],
+      "lib": "",
+      "name": "PaymentAuthorizationOutcome"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "current_ledger",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "next_boundary_ledger",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "status",
+          "type": {
+            "udt": {
+              "name": "PolicyStatus"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "valid_from_ledger",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "valid_until_ledger",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "PolicyActiveWindowStatus"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "next_cursor",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "policy_ids",
+          "type": {
+            "vec": {
+              "element_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "total_count",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "PolicyPage"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "allowed",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "denial_reason",
+          "type": {
+            "udt": {
+              "name": "PolicyDenialReason"
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "PolicyPreviewResult"
     }
   },
   {
@@ -735,6 +1279,38 @@
       ],
       "lib": "",
       "name": "ResourceSpendingLimit"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "next_cursor",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "sellers",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "total_count",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "SellerAllowlistPage"
     }
   },
   {
@@ -881,6 +1457,25 @@
       "fields": [
         {
           "doc": "",
+          "name": "config_ttl",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "instance_ttl",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "StorageTtlHealth"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
           "name": "example_only",
           "type": "bool"
         },
@@ -902,6 +1497,120 @@
       ],
       "lib": "",
       "name": "WalletConfig"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "None"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "PolicyNotFound"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "PolicyRevoked"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "PolicyNotActive"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "PolicyExpired"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "InvalidAmount"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AmountExceedsPaymentCap"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "SellerNotAllowed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AssetNotAllowed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "ResourceHashNotAllowed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AuthorizationLimitExceeded"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AmountExceedsDailyCap"
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "PolicyDenialReason"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Pending"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Active"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Expired"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Revoked"
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "PolicyStatus"
     }
   }
 ]

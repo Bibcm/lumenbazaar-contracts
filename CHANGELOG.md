@@ -4,6 +4,18 @@
 
 ### Added
 
+- Add monotonic 1-based per-session `event_sequence: u64` to all `upto-session`
+  lifecycle events (`SessionCreated`, `SessionSettled`, `SessionCancelled`,
+  `SessionRejected`, `SessionCapReduced`, `SessionRecovered`,
+  `SessionExpiryExtended`), persisted under `DataKey::SessionEventSequence(session_id)`
+  with `event_version: 3`, and regenerate specs, bindings, interface fixtures,
+  storage corpus, and encoding vectors v2 (#190).
+  Compatibility: breaking for consumers of unreleased v3 session event payloads;
+  released v2 deployments retain `event_version: 2` without `event_sequence`.
+  Migration: branch on `event_version` (v2 = 2 without sequence; v3 = 3 with
+  1-based `event_sequence: u64`); see `artifacts/interface/migrations/v2-to-v3.json`
+  and `docs/backend-integration-handoff.md`.
+
 - Add read-only deployment account and network preflight command (`scripts/testnet/preflight-testnet.mjs`) reporting configuration, network, funding, and artifact readiness before build or deployment.
   Compatibility: additive deployment tooling; deployed contracts unchanged.
   Migration: none.
