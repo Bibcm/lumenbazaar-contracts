@@ -62,6 +62,22 @@ pub struct PolicyPreviewResult {
     pub denial_reason: PolicyDenialReason,
 }
 
+/// Read-only, versioned report of what would happen if `agent`'s policy were
+/// migrated to `policy`. Requires owner authorization, performs no state
+/// writes, does not touch spend counters or TTLs, and is safe to repeat and
+/// replay across restarts and expiry.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyMigrationRehearsal {
+    pub agent: Address,
+    pub allowed: bool,
+    pub denial_reason: PolicyDenialReason,
+    pub current_revision: u32,
+    pub proposed_revision: u32,
+    pub valid_from_ledger: u32,
+    pub valid_until_ledger: u32,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SellerSpendingLimit {
@@ -614,6 +630,53 @@ impl PolicyWalletExampleContract {
         }
     }
 
+    /// Owner-only, read-only rehearsal of a policy migration for `agent`.
+    /// Validates a candidate policy against the configured authorization
+    /// boundary without mutating policy state, spend counters, or TTLs, and
+    /// returns whether the migration would be accepted and why. Safe to
+    /// repeat and replay across restarts and expiry; cannot bypass the owner
+    /// authorization boundary.
+    pub fn rehearse_policy_migration(
+        env: Env,
+        agent: Address,
+        policy: SpendingPolicy,
+    ) -> Result<PolicyMigrationRehearsal, PolicyWalletError> {
+        require_owner_auth(&env)?;
+
+        let current_revision = env
+            .storage()
+            .instance()
+            .get::<_, SpendingPolicy>(&DataKey::Policy(agent.clone()))
+            .map(|existing| existing.revision)
+            .unwrap_or(0);
+
+        let revoked = env
+            .storage()
+            .instance()
+            .has(&DataKey::RevokedPolicy(agent.clone()));
+
+        let proposed_revision = current_revision
+            .checked_add(1)
+            .ok_or(PolicyWalletError::RevisionOverflow)?;
+
+        let (allowed, denial_reason) = if revoked {
+            (false, PolicyDenialReason::PolicyRevoked)
+        } else {
+            let denial = rehearsal_denial_reason(&env, &policy);
+            (denial == PolicyDenialReason::None, denial)
+        };
+
+        Ok(PolicyMigrationRehearsal {
+            agent,
+            allowed,
+            denial_reason,
+            current_revision,
+            proposed_revision,
+            valid_from_ledger: policy.valid_from_ledger,
+            valid_until_ledger: policy.valid_until_ledger,
+        })
+    }
+
     pub fn authorize_payment(
         env: Env,
         agent: Address,
@@ -1062,6 +1125,48 @@ fn validate_payment(
     }
 
     Ok(())
+}
+
+/// Focused, deterministic validation for a rehearsed policy migration. Reports
+/// the first boundary violation without mutating any state.
+fn rehearsal_denial_reason(env: &Env, policy: &SpendingPolicy) -> PolicyDenialReason {
+    if policy.max_amount_per_payment <= 0
+        || policy.max_amount_per_day <= 0
+        || policy.max_authorizations_per_day == 0
+    {
+        return PolicyDenialReason::InvalidAmount;
+    }
+    if policy.max_amount_per_payment > policy.max_amount_per_day {
+        return PolicyDenialReason::AmountExceedsPaymentCap;
+    }
+    if policy.valid_from_ledger > policy.valid_until_ledger {
+        return PolicyDenialReason::InvalidAmount;
+    }
+    if env.ledger().sequence() > policy.valid_until_ledger {
+        return PolicyDenialReason::PolicyExpired;
+    }
+    if env.ledger().sequence() < policy.valid_from_ledger {
+        return PolicyDenialReason::PolicyNotActive;
+    }
+    if policy.allowed_sellers.is_empty()
+        || policy.allowed_sellers.len() > MAX_ALLOWED_SELLERS
+        || has_duplicate_addresses(&policy.allowed_sellers)
+    {
+        return PolicyDenialReason::SellerNotAllowed;
+    }
+    if policy.allowed_assets.is_empty()
+        || policy.allowed_assets.len() > MAX_ALLOWED_ASSETS
+        || has_duplicate_addresses(&policy.allowed_assets)
+    {
+        return PolicyDenialReason::AssetNotAllowed;
+    }
+    if policy.allowed_resource_hashes.is_empty()
+        || policy.allowed_resource_hashes.len() > MAX_ALLOWED_RESOURCE_HASHES
+        || has_duplicate_hashes(&policy.allowed_resource_hashes)
+    {
+        return PolicyDenialReason::ResourceHashNotAllowed;
+    }
+    PolicyDenialReason::None
 }
 
 pub const POLICY_AUTHORIZATION_DOMAIN: &[u8] = b"lumenbazaar/policy-authorization";

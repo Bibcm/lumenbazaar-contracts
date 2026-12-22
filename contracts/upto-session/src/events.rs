@@ -1,5 +1,5 @@
-use crate::Session;
-use soroban_sdk::{contractevent, Address, BytesN, Env};
+use crate::{AssetLifecycle, Session};
+use soroban_sdk::{contractevent, Address, BytesN, Env, Option};
 
 #[contractevent]
 pub struct AssetSessionCapUpdated {
@@ -128,6 +128,17 @@ pub struct AssetRemoved {
     pub asset: Address,
     pub admin: Address,
     pub reason_commitment: BytesN<32>,
+    pub event_version: u32,
+}
+
+#[contractevent]
+pub struct AssetPolicyTransitioned {
+    #[topic]
+    pub asset: Address,
+    pub admin: Address,
+    pub previous: AssetLifecycle,
+    pub next: AssetLifecycle,
+    pub reason_commitment: Option<BytesN<32>>,
     pub event_version: u32,
 }
 
@@ -457,6 +468,25 @@ pub fn publish_asset_removed(
         admin: admin.clone(),
         reason_commitment: reason_commitment.clone(),
         event_version: 3,
+    }
+    .publish(env);
+}
+
+pub fn publish_asset_policy_transitioned(
+    env: &Env,
+    asset: &Address,
+    admin: &Address,
+    previous: AssetLifecycle,
+    next: AssetLifecycle,
+    reason_commitment: Option<BytesN<32>>,
+) {
+    AssetPolicyTransitioned {
+        asset: asset.clone(),
+        admin: admin.clone(),
+        previous,
+        next,
+        reason_commitment,
+        event_version: 1,
     }
     .publish(env);
 }

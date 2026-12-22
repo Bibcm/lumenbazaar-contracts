@@ -46,6 +46,28 @@ interface v3 source is published in `deployments/testnet-2026-10-20.json` and
   produced. This regression evidence does not make arbitrary token behavior
   trustworthy.
 
+## Capability queries
+
+- `get_buyer_cancellation_capability(session_id)` is a read-only, authorization-free
+  view of whether the stored buyer may cancel `session_id`. It mirrors
+  `preview_cancel` validation (missing, already terminal, expired, or
+  undercollateralized escrow) but performs no state writes, extends no TTLs,
+  and emits no events. It is deterministic, bounded, and safe to repeat or
+  replay. Unfavorable results return typed rejection reasons (`NotFound`,
+  `AlreadySettled`, `AlreadyCancelled`, `AlreadyExpired`, `Expired`,
+  `EscrowUnderfunded`) with zero eligible amount and never mutate contract state.
+- `get_seller_settlement_capability(session_id, actual_amount)` is a read-only,
+  authorization-free view of whether the stored seller may settle `session_id`
+  for `actual_amount`. It mirrors `preview_settle` validation (missing,
+  already terminal, unsupported scheme, invalid amount, amount over cap,
+  expired, or undercollateralized escrow) without state writes, TTL
+  extensions, or events. It returns `eligible`, `seller_payout`, `buyer_refund`,
+  and a rejection reason; all failure cases report zero payout/refund and leave
+  state untouched.
+- Capability queries never require authorization, so they cannot be used to
+  bypass the buyer/seller authorization boundary enforced by `cancel` and
+  `settle`.
+
 ## Amount, expiry, and storage risks
 
 - Caps and settlement amounts must be positive, and settlement cannot exceed the stored cap.

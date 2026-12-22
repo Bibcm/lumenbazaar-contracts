@@ -23,6 +23,7 @@ pub use types::{
     SolvencyAssetState, SolvencyStatus, TerminalEvidence, TerminalEvidenceDigest,
     SessionPage, SessionAgeDistribution, SettlementVolumeAggregate,
     EventVersionNegotiation, TerminalReasonRecord,
+    BuyerCancellationCapability, SellerSettlementCapability,
 };
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
@@ -44,6 +45,8 @@ pub const MAX_SESSION_QUERY_BATCH_SIZE: u32 = 8;
 pub const MAX_INDEX_AUDIT_BATCH_SIZE: u32 = 16;
 pub const TERMINAL_EVIDENCE_VERSION: u32 = 1;
 pub const BUYER_SESSION_COUNT_RESPONSE_VERSION: u32 = 1;
+pub const BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION: u32 = 1;
+pub const SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION: u32 = 1;
 
 #[contractimpl]
 #[allow(clippy::too_many_arguments)]
@@ -536,6 +539,14 @@ impl UptoSessionContract {
         storage::write_supported_assets(&env, &configured);
         storage::extend_instance_ttl(&env);
         events::publish_asset_activated(&env, &policy.asset, probe.decimals);
+        events::publish_asset_policy_transitioned(
+            &env,
+            &policy.asset,
+            &admin,
+            AssetLifecycle::NotConfigured,
+            AssetLifecycle::Active,
+            None,
+        );
         Ok(())
     }
 
@@ -1075,6 +1086,14 @@ impl UptoSessionContract {
         storage::write_asset_status(&env, &asset, &AssetStatus::Deprecated);
         storage::extend_instance_ttl(&env);
         events::publish_asset_deprecated(&env, &asset, &admin, &reason_commitment);
+        events::publish_asset_policy_transitioned(
+            &env,
+            &asset,
+            &admin,
+            AssetLifecycle::Active,
+            AssetLifecycle::Deprecated,
+            Some(reason_commitment.clone()),
+        );
         Ok(())
     }
 
@@ -1105,6 +1124,14 @@ impl UptoSessionContract {
         storage::remove_liability(&env, &asset);
         storage::extend_instance_ttl(&env);
         events::publish_asset_removed(&env, &asset, &admin, &reason_commitment);
+        events::publish_asset_policy_transitioned(
+            &env,
+            &asset,
+            &admin,
+            AssetLifecycle::Deprecated,
+            AssetLifecycle::NotConfigured,
+            Some(reason_commitment.clone()),
+        );
         Ok(())
     }
 
@@ -1330,6 +1357,85 @@ impl UptoSessionContract {
         }
     }
 
+    /// Read-only, authorization-free view of whether the seller may settle
+    /// `session_id` for `actual_amount`. Mirrors `preview_settle` validation
+    /// without mutating state, extending TTLs, or emitting events. Safe to
+    /// repeat and replay.
+    pub fn get_seller_settlement_capability(
+        env: Env,
+        session_id: BytesN<32>,
+        actual_amount: i128,
+    ) -> SellerSettlementCapability {
+        let session = match storage::read_session(&env, &session_id) {
+            Some(s) => s,
+            None => {
+                return SellerSettlementCapability {
+                    response_version: SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION,
+                    session_id,
+                    eligible: false,
+                    actual_amount,
+                    seller_payout: 0,
+                    buyer_refund: 0,
+                    is_expired: false,
+                    rejection_reason: SettlementRejectionReason::NotFound,
+                };
+            }
+        };
+
+        let is_expired = env.ledger().sequence() >= session.expires_at_ledger;
+
+        let rejection_reason = match &session.status {
+            SessionStatus::Settled => SettlementRejectionReason::AlreadySettled,
+            SessionStatus::Cancelled => SettlementRejectionReason::AlreadyCancelled,
+            SessionStatus::Expired => SettlementRejectionReason::AlreadyExpired,
+            SessionStatus::Rejected => SettlementRejectionReason::AlreadyRejected,
+            SessionStatus::Open => {
+                if validation::validate_commitment_scheme(
+                    session.resource_scheme_version,
+                    validation::SUPPORTED_RESOURCE_SCHEME_VERSION,
+                )
+                .is_err()
+                {
+                    SettlementRejectionReason::UnsupportedScheme
+                } else if actual_amount <= 0 {
+                    SettlementRejectionReason::InvalidAmount
+                } else if actual_amount > session.max_amount {
+                    SettlementRejectionReason::AmountExceedsCap
+                } else if is_expired {
+                    SettlementRejectionReason::Expired
+                } else {
+                    let contract = env.current_contract_address();
+                    let asset = token::Client::new(&env, &session.asset);
+                    if session.escrowed_amount != session.max_amount
+                        || asset.balance(&contract) < storage::read_liability(&env, &session.asset)
+                    {
+                        SettlementRejectionReason::EscrowUnderfunded
+                    } else {
+                        SettlementRejectionReason::None
+                    }
+                }
+            }
+        };
+
+        let eligible = rejection_reason == SettlementRejectionReason::None;
+        let (seller_payout, buyer_refund) = if eligible {
+            (actual_amount, session.escrowed_amount - actual_amount)
+        } else {
+            (0, 0)
+        };
+
+        SellerSettlementCapability {
+            response_version: SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION,
+            session_id,
+            eligible,
+            actual_amount,
+            seller_payout,
+            buyer_refund,
+            is_expired,
+            rejection_reason,
+        }
+    }
+
     pub fn preview_cancel(
         env: Env,
         session_id: BytesN<32>,
@@ -1378,6 +1484,68 @@ impl UptoSessionContract {
         };
 
         CancellationPreview {
+            eligible,
+            refundable_amount,
+            is_expired,
+            rejection_reason,
+        }
+    }
+
+    /// Read-only, authorization-free view of whether the buyer may cancel
+    /// `session_id`. Mirrors `preview_cancel` validation without mutating
+    /// state, extending TTLs, or emitting events. Safe to repeat and replay.
+    pub fn get_buyer_cancellation_capability(
+        env: Env,
+        session_id: BytesN<32>,
+    ) -> BuyerCancellationCapability {
+        let session = match storage::read_session(&env, &session_id) {
+            Some(s) => s,
+            None => {
+                return BuyerCancellationCapability {
+                    response_version: BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION,
+                    session_id,
+                    eligible: false,
+                    refundable_amount: 0,
+                    is_expired: false,
+                    rejection_reason: CancellationRejectionReason::NotFound,
+                };
+            }
+        };
+
+        let is_expired = env.ledger().sequence() >= session.expires_at_ledger;
+
+        let rejection_reason = match &session.status {
+            SessionStatus::Settled => CancellationRejectionReason::AlreadySettled,
+            SessionStatus::Cancelled => CancellationRejectionReason::AlreadyCancelled,
+            SessionStatus::Expired => CancellationRejectionReason::AlreadyExpired,
+            SessionStatus::Rejected => CancellationRejectionReason::AlreadyRejected,
+            SessionStatus::Open => {
+                if is_expired {
+                    CancellationRejectionReason::Expired
+                } else {
+                    let contract = env.current_contract_address();
+                    let asset = token::Client::new(&env, &session.asset);
+                    if session.escrowed_amount != session.max_amount
+                        || asset.balance(&contract) < storage::read_liability(&env, &session.asset)
+                    {
+                        CancellationRejectionReason::EscrowUnderfunded
+                    } else {
+                        CancellationRejectionReason::None
+                    }
+                }
+            }
+        };
+
+        let eligible = rejection_reason == CancellationRejectionReason::None;
+        let refundable_amount = if eligible {
+            session.escrowed_amount
+        } else {
+            0
+        };
+
+        BuyerCancellationCapability {
+            response_version: BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION,
+            session_id,
             eligible,
             refundable_amount,
             is_expired,

@@ -3834,6 +3834,393 @@ fn cancel_emits_stable_event() {
 }
 
 #[test]
+fn buyer_cancellation_capability_reports_happy_path_and_terminal_states() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[30; 32]);
+    initialize_for_asset(&env, &client, &buyer, &asset);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // 1. Open, cancellable session: capability reports eligible with full refund
+    let cap = client.get_buyer_cancellation_capability(&session_id);
+    assert_eq!(
+        cap,
+        BuyerCancellationCapability {
+            response_version: BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION,
+            session_id,
+            eligible: true,
+            refundable_amount: 500,
+            is_expired: false,
+            rejection_reason: CancellationRejectionReason::None,
+        }
+    );
+
+    // 2. Capability query is read-only: state and events unchanged
+    let before = client.get_session(&session_id);
+    assert_eq!(before.status, SessionStatus::Open);
+    let events_before = contract_event_count(&env, &contract_id);
+    let _cap_again = client.get_buyer_cancellation_capability(&session_id);
+    assert_eq!(contract_event_count(&env, &contract_id), events_before);
+    assert_eq!(client.get_session(&session_id).status, SessionStatus::Open);
+
+    // 3. Missing session: not found, not eligible
+    let missing = BytesN::from_array(&env, &[99; 32]);
+    let missing_cap = client.get_buyer_cancellation_capability(&missing);
+    assert_eq!(
+        missing_cap,
+        BuyerCancellationCapability {
+            response_version: BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION,
+            session_id: missing,
+            eligible: false,
+            refundable_amount: 0,
+            is_expired: false,
+            rejection_reason: CancellationRejectionReason::NotFound,
+        }
+    );
+
+    // 4. Settled session: AlreadySettled
+    let usage_hash = BytesN::from_array(&env, &[31; 32]);
+    client.settle(&session_id, &200, &usage_hash);
+    let settled_cap = client.get_buyer_cancellation_capability(&session_id);
+    assert_eq!(
+        settled_cap,
+        BuyerCancellationCapability {
+            response_version: BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION,
+            session_id,
+            eligible: false,
+            refundable_amount: 0,
+            is_expired: false,
+            rejection_reason: CancellationRejectionReason::AlreadySettled,
+        }
+    );
+
+    // 5. Cancelled session: AlreadyCancelled
+    let cancelled_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &300,
+        &60,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    client.cancel(&cancelled_id);
+    let cancelled_cap = client.get_buyer_cancellation_capability(&cancelled_id);
+    assert_eq!(
+        cancelled_cap.rejection_reason,
+        CancellationRejectionReason::AlreadyCancelled
+    );
+    assert!(!cancelled_cap.eligible);
+
+    // 6. Expired session: Expired
+    let expired_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &10,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    env.ledger().set_sequence_number(10);
+    let expired_cap = client.get_buyer_cancellation_capability(&expired_id);
+    assert_eq!(
+        expired_cap,
+        BuyerCancellationCapability {
+            response_version: BUYER_CANCELLATION_CAPABILITY_RESPONSE_VERSION,
+            session_id: expired_id,
+            eligible: false,
+            refundable_amount: 0,
+            is_expired: true,
+            rejection_reason: CancellationRejectionReason::Expired,
+        }
+    );
+}
+
+#[test]
+fn buyer_cancellation_capability_detects_undercollateralized_escrow() {
+    let env = Env::default();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[32; 32]);
+    let session_id = BytesN::from_array(&env, &[33; 32]);
+
+    env.as_contract(&contract_id, || {
+        let _ = storage::write_session(
+            &env,
+            &Session {
+                id: session_id.clone(),
+                buyer,
+                seller,
+                asset,
+                max_amount: 500,
+                escrowed_amount: 100,
+                settled_amount: 0,
+                expires_at_ledger: 50,
+                resource_hash,
+                usage_hash: None,
+                status: SessionStatus::Open,
+                creation_ledger: 0,
+                finalized_ledger: None,
+                resource_scheme_version: 1,
+                usage_scheme_version: None,
+            },
+        )
+        .unwrap();
+    });
+
+    let cap = client.get_buyer_cancellation_capability(&session_id);
+    assert_eq!(cap.rejection_reason, CancellationRejectionReason::EscrowUnderfunded);
+    assert!(!cap.eligible);
+    assert_eq!(cap.refundable_amount, 0);
+}
+
+#[test]
+fn buyer_cancellation_capability_is_authorization_free() {
+    let env = Env::default();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[34; 32]);
+    initialize_for_asset(&env, &client, &buyer, &asset);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // No auth configured; read-only capability query succeeds regardless.
+    let cap = client.get_buyer_cancellation_capability(&session_id);
+    assert!(cap.eligible);
+    assert_eq!(cap.refundable_amount, 500);
+}
+
+#[test]
+fn seller_settlement_capability_reports_happy_path_and_terminal_states() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 2_000);
+    let resource_hash = BytesN::from_array(&env, &[35; 32]);
+    initialize_for_asset(&env, &client, &buyer, &asset);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // 1. Valid full settlement preview capability
+    let cap = client.get_seller_settlement_capability(&session_id, &500);
+    assert_eq!(
+        cap,
+        SellerSettlementCapability {
+            response_version: SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION,
+            session_id,
+            eligible: true,
+            actual_amount: 500,
+            seller_payout: 500,
+            buyer_refund: 0,
+            is_expired: false,
+            rejection_reason: SettlementRejectionReason::None,
+        }
+    );
+
+    // 2. Valid partial settlement preview capability
+    let partial = client.get_seller_settlement_capability(&session_id, &200);
+    assert_eq!(
+        partial,
+        SellerSettlementCapability {
+            response_version: SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION,
+            session_id,
+            eligible: true,
+            actual_amount: 200,
+            seller_payout: 200,
+            buyer_refund: 300,
+            is_expired: false,
+            rejection_reason: SettlementRejectionReason::None,
+        }
+    );
+
+    // 3. Capability query is read-only: state and events unchanged
+    let events_before = contract_event_count(&env, &contract_id);
+    let _cap_again = client.get_seller_settlement_capability(&session_id, &200);
+    assert_eq!(contract_event_count(&env, &contract_id), events_before);
+    assert_eq!(client.get_session(&session_id).status, SessionStatus::Open);
+
+    // 4. Missing session: NotFound
+    let missing = BytesN::from_array(&env, &[98; 32]);
+    let missing_cap = client.get_seller_settlement_capability(&missing, &100);
+    assert_eq!(
+        missing_cap,
+        SellerSettlementCapability {
+            response_version: SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION,
+            session_id: missing,
+            eligible: false,
+            actual_amount: 100,
+            seller_payout: 0,
+            buyer_refund: 0,
+            is_expired: false,
+            rejection_reason: SettlementRejectionReason::NotFound,
+        }
+    );
+
+    // 5. Invalid amount
+    let zero = client.get_seller_settlement_capability(&session_id, &0);
+    assert_eq!(zero.rejection_reason, SettlementRejectionReason::InvalidAmount);
+    assert!(!zero.eligible);
+
+    let exceed = client.get_seller_settlement_capability(&session_id, &501);
+    assert_eq!(
+        exceed.rejection_reason,
+        SettlementRejectionReason::AmountExceedsCap
+    );
+    assert!(!exceed.eligible);
+
+    // 6. Expired session
+    let expired_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &10,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    env.ledger().set_sequence_number(10);
+    let expired_cap = client.get_seller_settlement_capability(&expired_id, &100);
+    assert_eq!(
+        expired_cap,
+        SellerSettlementCapability {
+            response_version: SELLER_SETTLEMENT_CAPABILITY_RESPONSE_VERSION,
+            session_id: expired_id,
+            eligible: false,
+            actual_amount: 100,
+            seller_payout: 0,
+            buyer_refund: 0,
+            is_expired: true,
+            rejection_reason: SettlementRejectionReason::Expired,
+        }
+    );
+
+    // 7. Settled session: AlreadySettled
+    let settled_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &200,
+        &60,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+    client.settle(&settled_id, &100, &BytesN::from_array(&env, &[36; 32]));
+    let settled_cap = client.get_seller_settlement_capability(&settled_id, &100);
+    assert_eq!(
+        settled_cap.rejection_reason,
+        SettlementRejectionReason::AlreadySettled
+    );
+    assert!(!settled_cap.eligible);
+}
+
+#[test]
+fn seller_settlement_capability_detects_undercollateralized_escrow() {
+    let env = Env::default();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[37; 32]);
+    let session_id = BytesN::from_array(&env, &[38; 32]);
+
+    env.as_contract(&contract_id, || {
+        let _ = storage::write_session(
+            &env,
+            &Session {
+                id: session_id.clone(),
+                buyer,
+                seller,
+                asset,
+                max_amount: 500,
+                escrowed_amount: 100,
+                settled_amount: 0,
+                expires_at_ledger: 50,
+                resource_hash,
+                usage_hash: None,
+                status: SessionStatus::Open,
+                creation_ledger: 0,
+                finalized_ledger: None,
+                resource_scheme_version: 1,
+                usage_scheme_version: None,
+            },
+        )
+        .unwrap();
+    });
+
+    let cap = client.get_seller_settlement_capability(&session_id, &50);
+    assert_eq!(cap.rejection_reason, SettlementRejectionReason::EscrowUnderfunded);
+    assert!(!cap.eligible);
+}
+
+#[test]
+fn seller_settlement_capability_is_authorization_free() {
+    let env = Env::default();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[39; 32]);
+    initialize_for_asset(&env, &client, &buyer, &asset);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &next_idempotency_key(&env),
+    );
+
+    // No auth configured; read-only capability query succeeds regardless.
+    let cap = client.get_seller_settlement_capability(&session_id, &500);
+    assert!(cap.eligible);
+    assert_eq!(cap.seller_payout, 500);
+}
+
+#[test]
 fn reject_allows_seller_rejection_and_refunds_buyer_only() {
     let env = Env::default();
     env.mock_all_auths_allowing_non_root_auth();

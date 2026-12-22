@@ -2411,3 +2411,102 @@ fn authorize_payment_with_nonce_exact_replay_and_conflict() {
     assert_eq!(client.spent_today(&agent), 0);
     assert_eq!(client.authorized_count_today(&agent), 0);
 }
+
+#[test]
+fn rehearse_policy_migration_is_read_only_and_authorization_bounded() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, agent, seller, asset, _owner, resource_hash) = initialized_wallet(&env);
+
+    // Unregistered agent: no current policy, revision 0
+    let unregistered = Address::generate(&env);
+    let rehearsal = client
+        .rehearse_policy_migration(
+            &unregistered,
+            &standard_policy(&env, &unregistered, &seller, &asset, &resource_hash, 1000),
+        )
+        .unwrap();
+    assert!(rehearsal.allowed);
+    assert_eq!(rehearsal.denial_reason, PolicyDenialReason::None);
+    assert_eq!(rehearsal.current_revision, 0);
+    assert_eq!(rehearsal.proposed_revision, 1);
+    assert_eq!(rehearsal.valid_from_ledger, 0);
+    assert_eq!(rehearsal.valid_until_ledger, 1000);
+
+    // No state was mutated by the rehearsal
+    assert_eq!(client.get_policy_revision(&unregistered), 0);
+    assert_eq!(client.spent_today(&unregistered), 0);
+    assert_eq!(client.authorized_count_today(&unregistered), 0);
+}
+
+#[test]
+fn rehearse_policy_migration_rejects_invalid_and_expired_windows() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, agent, seller, asset, _owner, resource_hash) = initialized_wallet(&env);
+
+    // Invalid: zero per-payment cap
+    let mut bad = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 1000);
+    bad.max_amount_per_payment = 0;
+    let rehearsal = client
+        .rehearse_policy_migration(&agent, &bad)
+        .unwrap();
+    assert!(!rehearsal.allowed);
+    assert_eq!(rehearsal.denial_reason, PolicyDenialReason::InvalidAmount);
+
+    // Expired: valid_until already in the past (ledger 0 > valid_until 0 is false;
+    // use valid_until 0 so sequence 0 is not > 0; instead set valid_until below seq)
+    let mut expired = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 1000);
+    expired.valid_until_ledger = 0;
+    let rehearsal = client
+        .rehearse_policy_migration(&agent, &expired)
+        .unwrap();
+    assert!(!rehearsal.allowed);
+    assert_eq!(rehearsal.denial_reason, PolicyDenialReason::PolicyExpired);
+
+    // Not yet active: valid_from in the future
+    let mut future = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 1000);
+    future.valid_from_ledger = 1_000_000;
+    future.valid_until_ledger = 1_000_000;
+    let rehearsal = client
+        .rehearse_policy_migration(&agent, &future)
+        .unwrap();
+    assert!(!rehearsal.allowed);
+    assert_eq!(rehearsal.denial_reason, PolicyDenialReason::PolicyNotActive);
+
+    // Rehearsal must not mutate revision or spend
+    assert_eq!(client.get_policy_revision(&agent), 0);
+    assert_eq!(client.spent_today(&agent), 0);
+}
+
+#[test]
+fn rehearse_policy_migration_reports_revoked_and_replays_deterministically() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, agent, seller, asset, _owner, resource_hash) = initialized_wallet(&env);
+    set_standard_policy(&env, &client, &agent, &seller, &asset, &resource_hash);
+
+    let valid_policy = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 1000);
+
+    // 1. Valid rehearsal before revocation
+    let first = client.rehearse_policy_migration(&agent, &valid_policy.clone()).unwrap();
+    assert!(first.allowed);
+    assert_eq!(first.denial_reason, PolicyDenialReason::None);
+    assert_eq!(first.current_revision, 1);
+    assert_eq!(first.proposed_revision, 2);
+
+    // 2. Revoke the agent's policy
+    client.revoke_policy(&agent);
+
+    // 3. Rehearsal after revocation reports PolicyRevoked and does not un-revoke
+    let revoked = client.rehearse_policy_migration(&agent, &valid_policy).unwrap();
+    assert!(!revoked.allowed);
+    assert_eq!(revoked.denial_reason, PolicyDenialReason::PolicyRevoked);
+    assert_eq!(client.get_policy_status(&agent).status, PolicyStatus::Revoked);
+
+    // 4. Repeated rehearsals are deterministic and state-free
+    let again = client.rehearse_policy_migration(&agent, &valid_policy).unwrap();
+    assert_eq!(again, revoked);
+    assert_eq!(client.spent_today(&agent), 0);
+    assert_eq!(client.authorized_count_today(&agent), 0);
+}
