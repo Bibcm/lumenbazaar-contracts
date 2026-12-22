@@ -422,6 +422,7 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
     let mut sessions: Vec<BytesN<32>> = Vec::new();
     let mut current_admin = admin.clone();
 
+    let mut idempotency_counter = 0u64;
     for op in ops {
         match op {
             LifecycleOp::CreateSession {
@@ -449,6 +450,10 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
                     AmountKind::OverCap => INITIAL_CAP + 1,
                 };
                 let expires_at = current_ledger + duration_ledgers;
+                let mut idempotency_bytes = [0u8; 32];
+                idempotency_bytes[..8].copy_from_slice(&idempotency_counter.to_be_bytes());
+                idempotency_counter += 1;
+                let idempotency_key = BytesN::from_array(&env, &idempotency_bytes);
 
                 let res = client
                     .mock_auths(&[MockAuth {
@@ -473,7 +478,7 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
                             }],
                         },
                     }])
-                    .try_create_session(&caller, s, a, &amount, &expires_at, &resource_hash);
+                    .try_create_session(&caller, s, a, &amount, &expires_at, &resource_hash, &BytesN::from_array(&env, &[0x00; 32]));
 
                 if let Ok(Ok(sid)) = res {
                     sessions.push(sid);

@@ -1,7 +1,7 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::Events as _;
+
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WalletStateSnapshot {

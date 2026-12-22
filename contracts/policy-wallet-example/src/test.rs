@@ -87,7 +87,6 @@ fn standard_policy(
             },
         ],
         resource_limits: vec![env],
-        revision: 0,
     }
 }
 
@@ -297,6 +296,14 @@ fn rejects_invalid_or_expired_policy_windows() {
                 allowed_assets: vec![&env, asset.clone()],
                 allowed_resource_hashes: vec![&env, resource_hash.clone()],
                 seller_limits: vec![&env],
+                asset_limits: vec![
+                    &env,
+                    AssetSpendingLimit {
+                        asset: asset.clone(),
+                        max_amount_per_payment: 0,
+                        max_amount_per_day: 100,
+                    },
+                ],
                 resource_limits: vec![&env],
                 revision: 0,
             },
@@ -317,6 +324,14 @@ fn rejects_invalid_or_expired_policy_windows() {
                 allowed_assets: vec![&env, asset.clone()],
                 allowed_resource_hashes: vec![&env, resource_hash.clone()],
                 seller_limits: vec![&env],
+                asset_limits: vec![
+                    &env,
+                    AssetSpendingLimit {
+                        asset: asset.clone(),
+                        max_amount_per_payment: 10,
+                        max_amount_per_day: 100,
+                    },
+                ],
                 resource_limits: vec![&env],
                 revision: 0,
             },
@@ -337,6 +352,14 @@ fn rejects_invalid_or_expired_policy_windows() {
                 allowed_assets: vec![&env, asset.clone()],
                 allowed_resource_hashes: vec![&env, resource_hash.clone()],
                 seller_limits: vec![&env],
+                asset_limits: vec![
+                    &env,
+                    AssetSpendingLimit {
+                        asset: asset.clone(),
+                        max_amount_per_payment: 10,
+                        max_amount_per_day: 100,
+                    },
+                ],
                 resource_limits: vec![&env],
                 revision: 0,
             },
@@ -354,9 +377,17 @@ fn rejects_invalid_or_expired_policy_windows() {
                 valid_from_ledger: 0,
                 valid_until_ledger: 0,
                 allowed_sellers: vec![&env, seller],
-                allowed_assets: vec![&env, asset],
+                allowed_assets: vec![&env, asset.clone()],
                 allowed_resource_hashes: vec![&env, resource_hash],
                 seller_limits: vec![&env],
+                asset_limits: vec![
+                    &env,
+                    AssetSpendingLimit {
+                        asset: asset.clone(),
+                        max_amount_per_payment: 10,
+                        max_amount_per_day: 100,
+                    },
+                ],
                 resource_limits: vec![&env],
                 revision: 0,
             },
@@ -1088,6 +1119,14 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
                 max_amount_per_day: 500,
             },
         ],
+        asset_limits: vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 100,
+                max_amount_per_day: 1000,
+            },
+        ],
         resource_limits: vec![
             &env,
             ResourceSpendingLimit {
@@ -1112,9 +1151,8 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
     assert_ne!(digest_1, other_contract_digest);
 
     // Domain separation: Different network id -> different digest
-    let digest_owner_scope = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &baseline_policy)
-    });
+    let digest_owner_scope =
+        compute_policy_configuration_digest(&env, &owner, &baseline_policy, &contract_id);
     assert_eq!(digest_1, digest_owner_scope);
 
     // 2. Acceptance Criteria: Any enforced policy field changes the digest
@@ -1124,83 +1162,64 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
     let other_agent = Address::generate(&env);
     let mut modified = baseline_policy.clone();
     modified.agent = other_agent;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing owner
     let other_owner = Address::generate(&env);
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &other_owner, &baseline_policy)
-    });
+    let digest_mod =
+        compute_policy_configuration_digest(&env, &other_owner, &baseline_policy, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing max_amount_per_payment
     let mut modified = baseline_policy.clone();
     modified.max_amount_per_payment = 99;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing max_amount_per_day
     let mut modified = baseline_policy.clone();
     modified.max_amount_per_day = 999;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing max_authorizations_per_day
     let mut modified = baseline_policy.clone();
     modified.max_authorizations_per_day = 49;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing valid_from_ledger
     let mut modified = baseline_policy.clone();
     modified.valid_from_ledger = 11;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing valid_until_ledger
     let mut modified = baseline_policy.clone();
     modified.valid_until_ledger = 9999;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing allowed_sellers
     let other_seller = Address::generate(&env);
     let mut modified = baseline_policy.clone();
     modified.allowed_sellers = vec![&env, other_seller.clone()];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing allowed_assets
     let other_asset = Address::generate(&env);
     let mut modified = baseline_policy.clone();
     modified.allowed_assets = vec![&env, other_asset.clone()];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing allowed_resource_hashes
     let other_res_hash = BytesN::from_array(&env, &[2; 32]);
     let mut modified = baseline_policy.clone();
     modified.allowed_resource_hashes = vec![&env, other_res_hash.clone()];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing seller_limits
@@ -1213,9 +1232,7 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
             max_amount_per_day: 500,
         },
     ];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing resource_limits
@@ -1228,9 +1245,7 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
             max_amount_per_day: 400,
         },
     ];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // 3. Acceptance Criteria: Golden vector documents canonical field ordering
@@ -1254,7 +1269,7 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
         Bytes::from_slice(&env, POLICY_CONFIGURATION_DOMAIN),
         POLICY_CONFIGURATION_VERSION,
         env.ledger().network_id(),
-        env.current_contract_address(),
+        contract_id,
     )
         .to_xdr(&env);
     let expected_payload = (
@@ -1272,7 +1287,10 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
         baseline_policy.seller_limits.clone(),
         baseline_policy.resource_limits.clone(),
     );
-    let manual_digest = env.crypto().sha256(&expected_payload.to_xdr(&env)).to_bytes();
+    let manual_digest = env
+        .crypto()
+        .sha256(&expected_payload.to_xdr(&env))
+        .to_bytes();
     assert_eq!(digest_1, manual_digest);
 }
 
@@ -1346,7 +1364,12 @@ fn agent_policy_cursor_pagination_and_index_lifecycle() {
     let page_b_active = client.get_agent_policies(&agent_b, &None, &None);
     assert_eq!(page_b_active.total_count, 1);
     assert_eq!(page_b_active.policy_ids.get(0).unwrap(), id_b);
-    assert_eq!(client.get_agent_policies(&agent_a, &None, &None).total_count, 0);
+    assert_eq!(
+        client
+            .get_agent_policies(&agent_a, &None, &None)
+            .total_count,
+        0
+    );
 
     // 4. Cursor pagination and boundary testing
     // Set multiple policies for Agent A
@@ -1354,6 +1377,14 @@ fn agent_policy_cursor_pagination_and_index_lifecycle() {
     for i in 1_u32..=15 {
         let mut p = standard_policy(&env, &agent_a, &seller, &asset, &resource_hash, 100 + i);
         p.max_amount_per_payment = 10 + i as i128;
+        p.asset_limits = vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 10 + i as i128,
+                max_amount_per_day: 100,
+            },
+        ];
         client.set_policy(&p, &(i - 1));
         current_expected_ids.push(client.get_policy_configuration_digest(&agent_a));
     }
@@ -1363,8 +1394,8 @@ fn agent_policy_cursor_pagination_and_index_lifecycle() {
     assert_eq!(p1.total_count, 15);
     assert_eq!(p1.policy_ids.len(), 5);
     assert_eq!(p1.next_cursor, Some(5));
-    for i in 0..5 {
-        assert_eq!(p1.policy_ids.get(i as u32).unwrap(), current_expected_ids[i]);
+    for (idx, id) in p1.policy_ids.iter().enumerate() {
+        assert_eq!(id, current_expected_ids[idx]);
     }
 
     // Page 2: limit 5, cursor 5
@@ -1373,7 +1404,10 @@ fn agent_policy_cursor_pagination_and_index_lifecycle() {
     assert_eq!(p2.policy_ids.len(), 5);
     assert_eq!(p2.next_cursor, Some(10));
     for i in 0..5 {
-        assert_eq!(p2.policy_ids.get(i as u32).unwrap(), current_expected_ids[i + 5]);
+        assert_eq!(
+            p2.policy_ids.get(i as u32).unwrap(),
+            current_expected_ids[i + 5]
+        );
     }
 
     // Page 3: limit 5, cursor 10
@@ -1382,7 +1416,10 @@ fn agent_policy_cursor_pagination_and_index_lifecycle() {
     assert_eq!(p3.policy_ids.len(), 5);
     assert_eq!(p3.next_cursor, None); // Reached end
     for i in 0..5 {
-        assert_eq!(p3.policy_ids.get(i as u32).unwrap(), current_expected_ids[i + 10]);
+        assert_eq!(
+            p3.policy_ids.get(i as u32).unwrap(),
+            current_expected_ids[i + 10]
+        );
     }
 
     // Cursor past total_count returns empty page with None next_cursor
@@ -1537,7 +1574,9 @@ fn test_policy_active_window_status_boundaries_and_revocation() {
             next_boundary_ledger: Some(201),
         }
     );
-    assert!(client.try_check_payment(&agent, &seller, &asset, &10, &resource_hash).is_ok());
+    assert!(client
+        .try_check_payment(&agent, &seller, &asset, &10, &resource_hash)
+        .is_ok());
 
     // Active interior: ledger 150
     env.ledger().set_sequence_number(150);
@@ -1551,7 +1590,9 @@ fn test_policy_active_window_status_boundaries_and_revocation() {
             next_boundary_ledger: Some(201),
         }
     );
-    assert!(client.try_check_payment(&agent, &seller, &asset, &10, &resource_hash).is_ok());
+    assert!(client
+        .try_check_payment(&agent, &seller, &asset, &10, &resource_hash)
+        .is_ok());
 
     // Active exact valid_until: ledger 200 (inclusive upper bound)
     env.ledger().set_sequence_number(200);
@@ -1565,7 +1606,9 @@ fn test_policy_active_window_status_boundaries_and_revocation() {
             next_boundary_ledger: Some(201),
         }
     );
-    assert!(client.try_check_payment(&agent, &seller, &asset, &10, &resource_hash).is_ok());
+    assert!(client
+        .try_check_payment(&agent, &seller, &asset, &10, &resource_hash)
+        .is_ok());
 
     // Expired exact: ledger 201 (> valid_until 200)
     env.ledger().set_sequence_number(201);
@@ -1605,9 +1648,15 @@ fn test_policy_active_window_status_boundaries_and_revocation() {
 
     // Revocation status holds even at ledger before valid_from or after valid_until
     env.ledger().set_sequence_number(50);
-    assert_eq!(client.get_policy_status(&agent).status, PolicyStatus::Revoked);
+    assert_eq!(
+        client.get_policy_status(&agent).status,
+        PolicyStatus::Revoked
+    );
     env.ledger().set_sequence_number(250);
-    assert_eq!(client.get_policy_status(&agent).status, PolicyStatus::Revoked);
+    assert_eq!(
+        client.get_policy_status(&agent).status,
+        PolicyStatus::Revoked
+    );
 }
 
 fn record_upto_event_names(
@@ -1681,6 +1730,14 @@ fn setup_integrated_wallet_and_escrow(
         allowed_assets: vec![env, asset.clone()],
         allowed_resource_hashes: vec![env, resource_hash.clone()],
         seller_limits: vec![env],
+        asset_limits: vec![
+            env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 75,
+                max_amount_per_day: 100,
+            },
+        ],
         resource_limits: vec![env],
         revision: 0,
     };
@@ -1701,6 +1758,14 @@ fn same_ledger_policy_cap_reduction_and_session_creation_both_orderings() {
         let mut reduced = wallet.get_policy(&agent);
         reduced.max_amount_per_payment = 40;
         reduced.max_amount_per_day = 60;
+        reduced.asset_limits = vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 40,
+                max_amount_per_day: 60,
+            },
+        ];
         wallet.set_policy(&reduced, &1);
         assert_eq!(wallet.get_policy_revision(&agent), 2);
 
@@ -1773,6 +1838,14 @@ fn same_ledger_policy_cap_reduction_and_session_creation_both_orderings() {
         let mut reduced = wallet.get_policy(&agent);
         reduced.max_amount_per_payment = 40;
         reduced.max_amount_per_day = 60;
+        reduced.asset_limits = vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 40,
+                max_amount_per_day: 60,
+            },
+        ];
         wallet.set_policy(&reduced, &1);
         assert_eq!(wallet.get_policy_revision(&agent), 2);
         assert_eq!(wallet.spent_today(&agent), 60);
@@ -1810,6 +1883,14 @@ fn same_ledger_policy_cap_reduction_and_session_creation_both_orderings() {
         let mut reduced = wallet.get_policy(&agent);
         reduced.max_amount_per_payment = 40;
         reduced.max_amount_per_day = 60;
+        reduced.asset_limits = vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 40,
+                max_amount_per_day: 60,
+            },
+        ];
         wallet.set_policy(&reduced, &1);
         assert_eq!(wallet.spent_today(&agent), 75);
         assert_eq!(
@@ -1973,7 +2054,9 @@ fn test_same_ledger_authorization_ordering_permutations_and_rejections() {
     assert_eq!(client.authorized_count_today(&agent), 0);
 
     // 2. Successful same-ledger sequence: First call consumes 40
-    assert!(client.try_authorize_payment(&agent, &seller, &asset, &40, &resource_hash).is_ok());
+    assert!(client
+        .try_authorize_payment(&agent, &seller, &asset, &40, &resource_hash)
+        .is_ok());
     assert_eq!(client.spent_today(&agent), 40);
     assert_eq!(client.authorized_count_today(&agent), 1);
 
@@ -1986,7 +2069,9 @@ fn test_same_ledger_authorization_ordering_permutations_and_rejections() {
     assert_eq!(client.authorized_count_today(&agent), 1);
 
     // Second valid call: consumes 50 (40 + 50 = 90 <= 100 daily cap)
-    assert!(client.try_authorize_payment(&agent, &seller, &asset, &50, &resource_hash).is_ok());
+    assert!(client
+        .try_authorize_payment(&agent, &seller, &asset, &50, &resource_hash)
+        .is_ok());
     assert_eq!(client.spent_today(&agent), 90);
     assert_eq!(client.authorized_count_today(&agent), 2);
 
@@ -1999,7 +2084,9 @@ fn test_same_ledger_authorization_ordering_permutations_and_rejections() {
     assert_eq!(client.authorized_count_today(&agent), 2);
 
     // Third valid call: consumes 10 (reaches exact daily cap 100 and auth limit 3)
-    assert!(client.try_authorize_payment(&agent, &seller, &asset, &10, &resource_hash).is_ok());
+    assert!(client
+        .try_authorize_payment(&agent, &seller, &asset, &10, &resource_hash)
+        .is_ok());
     assert_eq!(client.spent_today(&agent), 100);
     assert_eq!(client.authorized_count_today(&agent), 3);
 
@@ -2019,21 +2106,30 @@ fn test_same_ledger_authorization_ordering_permutations_and_rejections() {
     client.set_policy(&policy2, &0);
 
     // Same ledger: execute in reverse amount order: 10, then 50, then 40
-    assert!(client.try_authorize_payment(&agent2, &seller, &asset, &10, &resource_hash).is_ok());
+    assert!(client
+        .try_authorize_payment(&agent2, &seller, &asset, &10, &resource_hash)
+        .is_ok());
     assert_eq!(client.spent_today(&agent2), 10);
     assert_eq!(client.authorized_count_today(&agent2), 1);
 
-    assert!(client.try_authorize_payment(&agent2, &seller, &asset, &50, &resource_hash).is_ok());
+    assert!(client
+        .try_authorize_payment(&agent2, &seller, &asset, &50, &resource_hash)
+        .is_ok());
     assert_eq!(client.spent_today(&agent2), 60);
     assert_eq!(client.authorized_count_today(&agent2), 2);
 
-    assert!(client.try_authorize_payment(&agent2, &seller, &asset, &40, &resource_hash).is_ok());
+    assert!(client
+        .try_authorize_payment(&agent2, &seller, &asset, &40, &resource_hash)
+        .is_ok());
     assert_eq!(client.spent_today(&agent2), 100);
     assert_eq!(client.authorized_count_today(&agent2), 3);
 
     // Reached exact same terminal totals on the same ledger
     assert_eq!(client.spent_today(&agent), client.spent_today(&agent2));
-    assert_eq!(client.authorized_count_today(&agent), client.authorized_count_today(&agent2));
+    assert_eq!(
+        client.authorized_count_today(&agent),
+        client.authorized_count_today(&agent2)
+    );
 }
 
 #[test]
@@ -2052,6 +2148,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyNotFound,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2066,6 +2163,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyNotActive,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2081,6 +2179,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: true,
             denial_reason: PolicyDenialReason::None,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     // Assert no mutation occurred
@@ -2093,6 +2192,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::InvalidAmount,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     assert_eq!(
@@ -2100,6 +2200,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::InvalidAmount,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2109,6 +2210,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsPaymentCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2118,6 +2220,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::SellerNotAllowed,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2127,6 +2230,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AssetNotAllowed,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2136,6 +2240,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::ResourceHashNotAllowed,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2151,6 +2256,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AuthorizationLimitExceeded,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2159,6 +2265,14 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
     policy.max_authorizations_per_day = 100;
     policy.max_amount_per_payment = 50;
     policy.max_amount_per_day = 50;
+    policy.asset_limits = vec![
+        &env,
+        AssetSpendingLimit {
+            asset: asset.clone(),
+            max_amount_per_payment: 50,
+            max_amount_per_day: 50,
+        },
+    ];
     client.set_policy(&policy, &2);
     // Spent is already 10. Trying 41 would total 51 > 50
     assert_eq!(
@@ -2166,6 +2280,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsDailyCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2185,6 +2300,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsPaymentCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     // Daily cap violation
@@ -2195,6 +2311,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsDailyCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2216,6 +2333,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsPaymentCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     // Daily cap violation: spent on resource is already 35. 35 + 10 = 45 > 40
@@ -2224,6 +2342,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsDailyCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2234,6 +2353,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyExpired,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2244,6 +2364,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyRevoked,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 }
@@ -2261,14 +2382,8 @@ fn authorize_payment_with_nonce_exact_replay_and_conflict() {
     env.ledger().set_sequence_number(10);
 
     // Initial authorization succeeds
-    let outcome1 = client.authorize_payment_with_nonce(
-        &agent,
-        &seller,
-        &asset,
-        &25,
-        &resource_hash,
-        &nonce1,
-    );
+    let outcome1 =
+        client.authorize_payment_with_nonce(&agent, &seller, &asset, &25, &resource_hash, &nonce1);
     assert_eq!(
         outcome1,
         PaymentAuthorizationOutcome {
@@ -2286,14 +2401,8 @@ fn authorize_payment_with_nonce_exact_replay_and_conflict() {
 
     // Exact replay with same nonce and same parameters at a later ledger
     env.ledger().set_sequence_number(20);
-    let replay_outcome = client.authorize_payment_with_nonce(
-        &agent,
-        &seller,
-        &asset,
-        &25,
-        &resource_hash,
-        &nonce1,
-    );
+    let replay_outcome =
+        client.authorize_payment_with_nonce(&agent, &seller, &asset, &25, &resource_hash, &nonce1);
     assert_eq!(
         replay_outcome,
         PaymentAuthorizationOutcome {
@@ -2359,24 +2468,15 @@ fn authorize_payment_with_nonce_exact_replay_and_conflict() {
         &other_resource,
         &nonce1,
     );
-    assert_eq!(
-        err_conflict_res,
-        Err(Ok(PolicyWalletError::ReplayConflict))
-    );
+    assert_eq!(err_conflict_res, Err(Ok(PolicyWalletError::ReplayConflict)));
 
     // Spend and auth count still untouched after conflicts
     assert_eq!(client.spent_today(&agent), 25);
     assert_eq!(client.authorized_count_today(&agent), 1);
 
     // Authorizing with distinct nonce2 succeeds
-    let outcome2 = client.authorize_payment_with_nonce(
-        &agent,
-        &seller,
-        &asset,
-        &15,
-        &resource_hash,
-        &nonce2,
-    );
+    let outcome2 =
+        client.authorize_payment_with_nonce(&agent, &seller, &asset, &15, &resource_hash, &nonce2);
     assert_eq!(
         outcome2,
         PaymentAuthorizationOutcome {
@@ -2392,14 +2492,8 @@ fn authorize_payment_with_nonce_exact_replay_and_conflict() {
     assert_eq!(client.spent_today(&agent), 0); // New day
     assert_eq!(client.authorized_count_today(&agent), 0);
 
-    let replay_day2 = client.authorize_payment_with_nonce(
-        &agent,
-        &seller,
-        &asset,
-        &25,
-        &resource_hash,
-        &nonce1,
-    );
+    let replay_day2 =
+        client.authorize_payment_with_nonce(&agent, &seller, &asset, &25, &resource_hash, &nonce1);
     assert_eq!(
         replay_day2,
         PaymentAuthorizationOutcome {
@@ -2410,4 +2504,341 @@ fn authorize_payment_with_nonce_exact_replay_and_conflict() {
     // Still 0 on new day because replay does not consume new day's quota
     assert_eq!(client.spent_today(&agent), 0);
     assert_eq!(client.authorized_count_today(&agent), 0);
+}
+
+/// #392: Configuration version is explicit in the policy decision.
+#[test]
+fn configuration_version_is_explicit_in_policy_decision() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PolicyWalletExampleContract, ());
+    let client = PolicyWalletExampleContractClient::new(&env, &contract_id);
+
+    let owner = Address::generate(&env);
+    let upto_session = Address::generate(&env);
+    client.initialize(&owner, &upto_session);
+
+    // The configuration version is a fixed constant exposed via a read-only view.
+    assert_eq!(
+        client.get_configuration_version(),
+        POLICY_CONFIGURATION_VERSION
+    );
+
+    let agent = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[1; 32]);
+
+    let policy = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 100);
+    client.set_policy(&policy, &0);
+
+    // preview_payment carries the configuration version.
+    let preview = client.preview_payment(&agent, &seller, &asset, &10, &resource_hash);
+    assert_eq!(preview.configuration_version, POLICY_CONFIGURATION_VERSION);
+
+    // authorize_payment_with_receipt carries the configuration version.
+    let receipt =
+        client.authorize_payment_with_receipt(&agent, &seller, &asset, &10, &resource_hash);
+    assert_eq!(receipt.configuration_version, POLICY_CONFIGURATION_VERSION);
+    assert_eq!(receipt.denial_reason, PolicyDenialReason::None);
+
+    // Policy limits expose the configuration version.
+    let limits = client.get_policy_limits(&agent);
+    assert_eq!(limits.configuration_version, POLICY_CONFIGURATION_VERSION);
+}
+
+/// #395 / #398: Count limits are enforced and observable via get_policy_limits.
+#[test]
+fn policy_limits_expose_allowance_bounds_and_current_usage() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PolicyWalletExampleContract, ());
+    let client = PolicyWalletExampleContractClient::new(&env, &contract_id);
+
+    let owner = Address::generate(&env);
+    let upto_session = Address::generate(&env);
+    client.initialize(&owner, &upto_session);
+
+    let agent = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[1; 32]);
+
+    let policy = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 100);
+    client.set_policy(&policy, &0);
+
+    let limits = client.get_policy_limits(&agent);
+    assert_eq!(limits.max_allowed_assets, MAX_ALLOWED_ASSETS);
+    assert_eq!(
+        limits.max_allowed_resource_hashes,
+        MAX_ALLOWED_RESOURCE_HASHES
+    );
+    assert_eq!(limits.allowed_asset_count, 1);
+    assert_eq!(limits.allowed_resource_hash_count, 1);
+
+    // After authorizing a payment, counts remain unchanged (limits are about allowlist size, not spend).
+    client.authorize_payment(&agent, &seller, &asset, &10, &resource_hash);
+    let limits_after = client.get_policy_limits(&agent);
+    assert_eq!(limits_after.allowed_asset_count, 1);
+    assert_eq!(limits_after.allowed_resource_hash_count, 1);
+}
+
+/// #395: Exceeding MAX_ALLOWED_ASSETS (16) is rejected with AllowedAssetCountExceeded.
+/// Exactly 16 assets (boundary) is allowed.
+#[test]
+fn allowed_asset_count_limit_is_enforced() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PolicyWalletExampleContract, ());
+    let client = PolicyWalletExampleContractClient::new(&env, &contract_id);
+
+    let owner = Address::generate(&env);
+    let upto_session = Address::generate(&env);
+    client.initialize(&owner, &upto_session);
+
+    let agent = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[1; 32]);
+
+    // Boundary: exactly MAX_ALLOWED_ASSETS assets is allowed.
+    let mut boundary_assets = Vec::new(&env);
+    let mut boundary_asset_limits = Vec::new(&env);
+    for _i in 0..MAX_ALLOWED_ASSETS {
+        let a = Address::generate(&env);
+        boundary_assets.push_back(a.clone());
+        boundary_asset_limits.push_back(AssetSpendingLimit {
+            asset: a,
+            max_amount_per_payment: 100,
+            max_amount_per_day: 1000,
+        });
+    }
+    let boundary_policy = SpendingPolicy {
+        agent: agent.clone(),
+        revision: 0,
+        max_amount_per_payment: 100,
+        max_amount_per_day: 1000,
+        max_authorizations_per_day: 10,
+        valid_from_ledger: 0,
+        valid_until_ledger: 10_000,
+        allowed_sellers: vec![&env, seller.clone()],
+        allowed_assets: boundary_assets,
+        allowed_resource_hashes: vec![&env, resource_hash.clone()],
+        seller_limits: vec![&env],
+        asset_limits: boundary_asset_limits,
+        resource_limits: vec![&env],
+    };
+    assert_eq!(
+        client.set_policy(&boundary_policy, &0),
+        (),
+        "exactly MAX_ALLOWED_ASSETS assets must be accepted"
+    );
+
+    // One more than MAX_ALLOWED_ASSETS is rejected.
+    let mut over_assets = Vec::new(&env);
+    let mut over_asset_limits = Vec::new(&env);
+    for _ in 0..(MAX_ALLOWED_ASSETS + 1) {
+        let a = Address::generate(&env);
+        over_assets.push_back(a.clone());
+        over_asset_limits.push_back(AssetSpendingLimit {
+            asset: a,
+            max_amount_per_payment: 100,
+            max_amount_per_day: 1000,
+        });
+    }
+    let over_policy = SpendingPolicy {
+        agent,
+        revision: 1,
+        max_amount_per_payment: 100,
+        max_amount_per_day: 1000,
+        max_authorizations_per_day: 10,
+        valid_from_ledger: 0,
+        valid_until_ledger: 10_000,
+        allowed_sellers: vec![&env, seller],
+        allowed_assets: over_assets,
+        allowed_resource_hashes: vec![&env, resource_hash],
+        seller_limits: vec![&env],
+        asset_limits: over_asset_limits,
+        resource_limits: vec![&env],
+    };
+    assert_eq!(
+        client.try_set_policy(&over_policy, &1),
+        Err(Ok(PolicyWalletError::AllowedAssetCountExceeded)),
+        "exceeding MAX_ALLOWED_ASSETS must be rejected"
+    );
+}
+
+/// #398: Exceeding MAX_ALLOWED_RESOURCE_HASHES (16) is rejected with ResourceHashCountExceeded.
+/// Exactly 16 resource hashes (boundary) is allowed.
+#[test]
+fn resource_hash_count_limit_is_enforced() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PolicyWalletExampleContract, ());
+    let client = PolicyWalletExampleContractClient::new(&env, &contract_id);
+
+    let owner = Address::generate(&env);
+    let upto_session = Address::generate(&env);
+    client.initialize(&owner, &upto_session);
+
+    let agent = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+
+    // Boundary: exactly MAX_ALLOWED_RESOURCE_HASHES resource hashes is allowed.
+    let mut boundary_hashes = Vec::new(&env);
+    for i in 0..MAX_ALLOWED_RESOURCE_HASHES {
+        boundary_hashes.push_back(BytesN::from_array(&env, &[i as u8; 32]));
+    }
+    let boundary_policy = SpendingPolicy {
+        agent: agent.clone(),
+        revision: 0,
+        max_amount_per_payment: 100,
+        max_amount_per_day: 1000,
+        max_authorizations_per_day: 10,
+        valid_from_ledger: 0,
+        valid_until_ledger: 10_000,
+        allowed_sellers: vec![&env, seller.clone()],
+        allowed_assets: vec![&env, asset.clone()],
+        allowed_resource_hashes: boundary_hashes,
+        seller_limits: vec![&env],
+        asset_limits: vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 100,
+                max_amount_per_day: 1000,
+            },
+        ],
+        resource_limits: vec![&env],
+    };
+    assert_eq!(
+        client.set_policy(&boundary_policy, &0),
+        (),
+        "exactly MAX_ALLOWED_RESOURCE_HASHES resource hashes must be accepted"
+    );
+
+    // One more than MAX_ALLOWED_RESOURCE_HASHES is rejected.
+    let mut over_hashes = Vec::new(&env);
+    for i in 0..(MAX_ALLOWED_RESOURCE_HASHES + 1) {
+        over_hashes.push_back(BytesN::from_array(&env, &[i as u8; 32]));
+    }
+    let over_policy = SpendingPolicy {
+        agent: agent.clone(),
+        revision: 1,
+        max_amount_per_payment: 100,
+        max_amount_per_day: 1000,
+        max_authorizations_per_day: 10,
+        valid_from_ledger: 0,
+        valid_until_ledger: 10_000,
+        allowed_sellers: vec![&env, seller.clone()],
+        allowed_assets: vec![&env, asset.clone()],
+        allowed_resource_hashes: over_hashes,
+        seller_limits: vec![&env],
+        asset_limits: vec![
+            &env,
+            AssetSpendingLimit {
+                asset: asset.clone(),
+                max_amount_per_payment: 100,
+                max_amount_per_day: 1000,
+            },
+        ],
+        resource_limits: vec![&env],
+    };
+    assert_eq!(
+        client.try_set_policy(&over_policy, &1),
+        Err(Ok(PolicyWalletError::ResourceHashCountExceeded)),
+        "exceeding MAX_ALLOWED_RESOURCE_HASHES must be rejected"
+    );
+}
+
+/// Limits, counters, and policy state remain safe across restart, expiry, and repeated calls.
+#[test]
+fn limits_counters_and_state_safe_across_restart_expiry_and_repeated_calls() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PolicyWalletExampleContract, ());
+    let client = PolicyWalletExampleContractClient::new(&env, &contract_id);
+
+    let owner = Address::generate(&env);
+    let upto_session = Address::generate(&env);
+    client.initialize(&owner, &upto_session);
+
+    let agent = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[1; 32]);
+
+    let mut policy = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 100);
+    policy.valid_until_ledger = 100;
+    client.set_policy(&policy, &0);
+
+    // Repeated calls within caps accumulate deterministically.
+    for amount in [10, 20, 30] {
+        client.authorize_payment(&agent, &seller, &asset, &amount, &resource_hash);
+    }
+    assert_eq!(client.spent_today(&agent), 60);
+    assert_eq!(client.authorized_count_today(&agent), 3);
+
+    // Expiry: after valid_until, all calls fail and state is unchanged.
+    env.ledger().set_sequence_number(101);
+    let before = client.spent_today(&agent);
+    assert_eq!(
+        client.try_authorize_payment(&agent, &seller, &asset, &1, &resource_hash),
+        Err(Ok(PolicyWalletError::PolicyExpired))
+    );
+    assert_eq!(client.spent_today(&agent), before);
+    assert_eq!(client.authorized_count_today(&agent), 3);
+
+    // Revocation persists: after revoke, all calls fail with PolicyRevoked.
+    client.revoke_policy(&agent);
+    assert_eq!(
+        client.try_authorize_payment(&agent, &seller, &asset, &1, &resource_hash),
+        Err(Ok(PolicyWalletError::PolicyRevoked))
+    );
+    assert_eq!(client.spent_today(&agent), before);
+    assert_eq!(client.authorized_count_today(&agent), 3);
+}
+
+/// Decision reason codes are explicit in preview and receipt decisions.
+#[test]
+fn decision_reason_codes_are_explicit_in_preview_and_receipt() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PolicyWalletExampleContract, ());
+    let client = PolicyWalletExampleContractClient::new(&env, &contract_id);
+
+    let owner = Address::generate(&env);
+    let upto_session = Address::generate(&env);
+    client.initialize(&owner, &upto_session);
+
+    let agent = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[1; 32]);
+
+    let policy = standard_policy(&env, &agent, &seller, &asset, &resource_hash, 100);
+    client.set_policy(&policy, &0);
+
+    // Allowed payment -> denial_reason is None.
+    let preview = client.preview_payment(&agent, &seller, &asset, &10, &resource_hash);
+    assert!(preview.allowed);
+    assert_eq!(preview.denial_reason, PolicyDenialReason::None);
+
+    let receipt =
+        client.authorize_payment_with_receipt(&agent, &seller, &asset, &10, &resource_hash);
+    assert_eq!(receipt.denial_reason, PolicyDenialReason::None);
+
+    // Disallowed seller -> denial_reason is SellerNotAllowed.
+    let bad_seller = Address::generate(&env);
+    let preview = client.preview_payment(&agent, &bad_seller, &asset, &10, &resource_hash);
+    assert!(!preview.allowed);
+    assert_eq!(preview.denial_reason, PolicyDenialReason::SellerNotAllowed);
+
+    // Over cap -> denial_reason is AmountExceedsPaymentCap.
+    let preview = client.preview_payment(&agent, &seller, &asset, &200, &resource_hash);
+    assert!(!preview.allowed);
+    assert_eq!(
+        preview.denial_reason,
+        PolicyDenialReason::AmountExceedsPaymentCap
+    );
 }

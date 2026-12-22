@@ -140,7 +140,6 @@ pub fn policy(data: &[u8]) {
         seller_limits: Vec::new(&env),
         asset_limits: Vec::new(&env),
         resource_limits: Vec::new(&env),
-        revision: 0,
     };
     for (i, (seller, resource)) in sellers.iter().zip(&resources).take(3).enumerate() {
         if pick(seller_mask, i) {

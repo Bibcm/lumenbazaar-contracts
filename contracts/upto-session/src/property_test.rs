@@ -2,7 +2,6 @@ extern crate std;
 
 use std::vec;
 use crate::*;
-use std::vec;
 use proptest::{
     collection,
     prelude::*,
@@ -705,6 +704,7 @@ fn run_arbitrary_lifecycle_sequence(ops: &[PropLifecycleOp]) {
                     _ => initial_cap + 1,
                 };
                 let expires_at = current_ledger + duration_ledgers;
+                let idempotency_key = super::unique_idempotency_key(&env);
 
                 let res = client
                     .mock_auths(&[MockAuth {
@@ -719,6 +719,7 @@ fn run_arbitrary_lifecycle_sequence(ops: &[PropLifecycleOp]) {
                                 amount,
                                 expires_at,
                                 resource_hash.clone(),
+                                idempotency_key.clone(),
                             )
                                 .into_val(&env),
                             sub_invokes: &[MockAuthInvoke {
@@ -734,7 +735,15 @@ fn run_arbitrary_lifecycle_sequence(ops: &[PropLifecycleOp]) {
                             }],
                         },
                     }])
-                    .try_create_session(&caller, s, a, &amount, &expires_at, &resource_hash);
+                    .try_create_session(
+                        &caller,
+                        s,
+                        a,
+                        &amount,
+                        &expires_at,
+                        &resource_hash,
+                        &idempotency_key,
+                    );
 
                 if let Ok(Ok(sid)) = res {
                     sessions.push(sid);

@@ -277,7 +277,8 @@ impl UptoSessionContract {
         };
 
         let current_ledger = env.ledger().sequence();
-        let is_deprecated = storage::read_asset_status(&env, &asset) == Some(AssetStatus::Deprecated);
+        let is_deprecated =
+            storage::read_asset_status(&env, &asset) == Some(AssetStatus::Deprecated);
 
         let status = if current_ledger < proposal.active_at_ledger {
             CapIncreaseStatus::Waiting
@@ -340,11 +341,8 @@ impl UptoSessionContract {
 
             // 2. If session has usage hash, verify usage commitment index
             if let Some(usage_hash) = &session.usage_hash {
-                let indexed_usage_sessions = storage::read_sessions_by_commitment(
-                    &env,
-                    &CommitmentKind::Usage,
-                    usage_hash,
-                );
+                let indexed_usage_sessions =
+                    storage::read_sessions_by_commitment(&env, &CommitmentKind::Usage, usage_hash);
                 if !indexed_usage_sessions.iter().any(|id| id == session_id) {
                     mismatches.push_back(SessionIndexMismatch {
                         session_id: session_id.clone(),
@@ -796,15 +794,9 @@ impl UptoSessionContract {
             Some(rotation) => {
                 let current_ledger = env.ledger().sequence();
                 if current_ledger >= rotation.expires_at_ledger {
-                    Ok(AdminRotationStatus::Expired {
-                        pending_admin: rotation.pending_admin,
-                        expires_at_ledger: rotation.expires_at_ledger,
-                    })
+                    Ok(AdminRotationStatus::Expired(rotation))
                 } else {
-                    Ok(AdminRotationStatus::Active {
-                        pending_admin: rotation.pending_admin,
-                        expires_at_ledger: rotation.expires_at_ledger,
-                    })
+                    Ok(AdminRotationStatus::Active(rotation))
                 }
             }
         }
@@ -1289,7 +1281,9 @@ impl UptoSessionContract {
                 if validation::validate_commitment_scheme(
                     session.resource_scheme_version,
                     validation::SUPPORTED_RESOURCE_SCHEME_VERSION,
-                ).is_err() {
+                )
+                .is_err()
+                {
                     SettlementRejectionReason::UnsupportedScheme
                 } else if actual_amount <= 0 {
                     SettlementRejectionReason::InvalidAmount
@@ -1328,10 +1322,7 @@ impl UptoSessionContract {
         }
     }
 
-    pub fn preview_cancel(
-        env: Env,
-        session_id: BytesN<32>,
-    ) -> CancellationPreview {
+    pub fn preview_cancel(env: Env, session_id: BytesN<32>) -> CancellationPreview {
         let session = match storage::read_session(&env, &session_id) {
             Some(s) => s,
             None => {
@@ -1369,11 +1360,7 @@ impl UptoSessionContract {
         };
 
         let eligible = rejection_reason == CancellationRejectionReason::None;
-        let refundable_amount = if eligible {
-            session.escrowed_amount
-        } else {
-            0
-        };
+        let refundable_amount = if eligible { session.escrowed_amount } else { 0 };
 
         CancellationPreview {
             eligible,
@@ -1554,7 +1541,9 @@ impl UptoSessionContract {
             SessionStatus::Open => {
                 if is_expired {
                     CapReductionRejectionReason::Expired
-                } else if validation::validate_cap_reduction_amount(&session, new_max_amount).is_err() {
+                } else if validation::validate_cap_reduction_amount(&session, new_max_amount)
+                    .is_err()
+                {
                     CapReductionRejectionReason::InvalidCapReduction
                 } else {
                     let contract = env.current_contract_address();
@@ -1880,12 +1869,12 @@ impl UptoSessionContract {
         storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)
     }
 
-    pub fn get_immutable_session_terms_digest(
+    pub fn get_immutable_terms_digest(
         env: Env,
         session_id: BytesN<32>,
     ) -> Result<BytesN<32>, ContractError> {
-        let session = storage::read_session(&env, &session_id)
-            .ok_or(ContractError::SessionNotFound)?;
+        let session =
+            storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
         Ok(ids::immutable_session_terms_digest(
             &env,
             &session.id,

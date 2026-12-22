@@ -119,7 +119,6 @@ fn create_with_buyer_auth(
             resource_hash,
             &idempotency_key,
         )
-        .create_session(buyer, seller, asset, &cap, &expires, resource_hash, &idempotency_key)
 }
 
 /// Settle a session using an explicit seller authorization tree.
@@ -193,7 +192,6 @@ fn mutation_buyer_auth_removal_in_create_session_is_caught() {
         &100,
         &50,
         &resource_hash,
-        &BytesN::from_array(&env, &[0xb0; 32]),
         &idempotency_key,
     );
 
@@ -540,7 +538,6 @@ fn mutation_asset_cap_inversion_in_create_session_is_caught() {
         &(cap + 1),
         &50,
         &resource_hash,
-        &BytesN::from_array(&env, &[0xd0; 32]),
         &super::unique_idempotency_key(&env),
     );
 
@@ -1174,7 +1171,6 @@ fn mutation_end_to_end_auth_and_cap_guards_are_all_present() {
             &(cap + 1),
             &50,
             &resource_hash,
-            &BytesN::from_array(&env, &[0xac; 32]),
             &super::unique_idempotency_key(&env),
         ),
         Err(Ok(ContractError::AmountExceedsCap)),
@@ -1191,7 +1187,6 @@ fn mutation_end_to_end_auth_and_cap_guards_are_all_present() {
                 &cap,
                 &50,
                 &resource_hash,
-                &BytesN::from_array(&env, &[0xad; 32]),
                 &super::unique_idempotency_key(&env),
             )
             .is_err(),

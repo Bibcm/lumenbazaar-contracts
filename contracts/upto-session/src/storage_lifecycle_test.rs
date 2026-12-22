@@ -88,7 +88,6 @@ impl Lifecycle {
             &expires_at_ledger,
             &BytesN::from_array(&self.env, &[7; 32]),
             &self.next_key(),
-            &unique_idempotency_key(&self.env),
         )
     }
 
@@ -479,7 +478,6 @@ fn sr9_missing_instance_config_blocks_creation_and_admin_but_not_exits() {
             &EXPIRY,
             &BytesN::from_array(&h.env, &[7; 32]),
             &h.next_key(),
-            &unique_idempotency_key(&h.env),
         ),
         Err(Ok(ContractError::NotInitialized))
     );

@@ -134,6 +134,38 @@ extension only when the remaining TTL is at or below the threshold.
 - Restoring archived entries is a network-level operation. This contract neither implements nor
   relies on it, and no restoration behavior is promised here.
 
+## Example policy wallet boundary
+
+The `policy-wallet-example` contract is illustrative only and is never a substitute for
+production `upto-session` authorization. Its decision surface is explicit and versioned:
+
+- `get_configuration_version()` returns `POLICY_CONFIGURATION_VERSION` (`1`). The same
+  constant is bound into every policy configuration digest, decision digest, decision
+  receipt, `preview_payment` result, and `PolicyDecisionCommitted` event. A change to the
+  decision rules requires a new configuration version; old decisions remain identifiable.
+- `PolicyDenialReason` codes are returned read-only by `preview_payment` for allowed,
+  missing, revoked, inactive, expired, malformed, cap, allowlist, authorization-count, and
+  daily-cap cases. `authorize_payment_with_receipt` returns the same reason code (`None`
+  on success) together with the configuration version, policy revision, and post-call
+  counters. No caller can turn a denied decision into an allowed receipt: all mutation
+  paths call the same `validate_payment` boundary, and `authorize_payment` and
+  `authorize_payment_with_receipt` share one internal implementation.
+- `MAX_ALLOWED_ASSETS` and `MAX_ALLOWED_RESOURCE_HASHES` (both `16`) are enforced at
+  policy installation with dedicated `AllowedAssetCountExceeded` and
+  `ResourceHashCountExceeded` errors. `get_policy_limits` exposes both bounds and the
+  active counts so operators can verify the configured boundary without mutating state.
+  Duplicate entries, empty allowlists, and per-entry limits are still rejected as
+  `InvalidPolicy`.
+- Daily spend, per-seller, per-asset, per-resource, and authorization counters use checked
+  arithmetic and are keyed by ledger day. Nonce replay is bounded by
+  `DataKey::AuthorizationNonce(agent, nonce)` and an exact request hash; a repeated
+  request is reported as replayed without decrementing allowances, while a conflicting
+  request fails closed with `ReplayConflict`.
+- Wallet owner rotation and policy updates require the stored owner's authorization.
+  Authorizing a payment requires the agent's authorization. Neither authority can
+  authorize a session, settle on a different seller's behalf, or move escrow in
+  `upto-session`.
+
 ## Administration and upgrades
 
 - `upto-session` stores an administrator during one-time initialization but currently exposes no

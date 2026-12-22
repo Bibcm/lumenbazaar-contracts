@@ -62,17 +62,22 @@ fn key_metadata(key: &DataKey) -> (&'static str, &'static str) {
         DataKey::CapIncreaseProposal(_) => ("CapIncreaseProposal", "instance"),
         DataKey::SupportedAssets => ("SupportedAssets", "instance"),
         DataKey::OperationalState => ("OperationalState", "instance"),
+        DataKey::InitConfigDigest => ("InitConfigDigest", "instance"),
+        DataKey::SessionStateCount(_) => ("SessionStateCount", "instance"),
         DataKey::Liability(_) => ("Liability", "persistent"),
         DataKey::SellerExposureCeiling(_) => ("SellerExposureCeiling", "instance"),
         DataKey::SellerExposure(_, _) => ("SellerExposure", "persistent"),
         DataKey::MaxBuyerOpenSessions => ("MaxBuyerOpenSessions", "instance"),
         DataKey::BuyerOpenSessions(_) => ("BuyerOpenSessions", "persistent"),
+        DataKey::BuyerTotalSessions(_) => ("BuyerTotalSessions", "persistent"),
         DataKey::MaxSellerOpenSessions => ("MaxSellerOpenSessions", "instance"),
         DataKey::SellerOpenSessions(_) => ("SellerOpenSessions", "persistent"),
+        DataKey::SellerSessionStateCount(_, _) => ("SellerSessionStateCount", "persistent"),
         DataKey::AssetExposureCeiling(_) => ("AssetExposureCeiling", "instance"),
         DataKey::BuyerExposureCeiling(_) => ("BuyerExposureCeiling", "instance"),
         DataKey::BuyerExposure(_, _) => ("BuyerExposure", "persistent"),
         DataKey::Idempotency(_, _) => ("Idempotency", "persistent"),
+        DataKey::CommitmentIndex(_) => ("CommitmentIndex", "persistent"),
     }
 }
 

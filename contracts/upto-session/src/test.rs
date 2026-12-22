@@ -61,6 +61,10 @@ fn next_idempotency_key(env: &Env) -> BytesN<32> {
     BytesN::from_array(env, &bytes)
 }
 
+fn unique_idempotency_key(env: &Env) -> BytesN<32> {
+    next_idempotency_key(env)
+}
+
 fn create_test_asset(env: &Env, buyer: &Address, amount: i128) -> Address {
     let token_admin = Address::generate(env);
     let asset = env
@@ -99,14 +103,6 @@ fn asset_policy(asset: &Address, max_session_amount: i128) -> AssetPolicy {
         max_asset_exposure: i128::MAX,
         max_buyer_exposure: i128::MAX,
     }
-}
-
-fn next_idempotency_key(env: &Env) -> BytesN<32> {
-    static NEXT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
-    let n = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    let mut bytes = [0u8; 32];
-    bytes[..8].copy_from_slice(&n.to_be_bytes());
-    BytesN::from_array(env, &bytes)
 }
 
 fn create_adversarial_token(env: &Env, buyer: &Address, amount: i128) -> Address {
@@ -652,7 +648,6 @@ fn public_interface_is_callable() {
                 resource_hash: &resource_hash,
                 idempotency_key: &idempotency_key,
                 sequence: 0,
-                idempotency_key: &idempotency_key,
             },
         )
     });
@@ -5280,7 +5275,9 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     );
     client.settle(&s_id, &100, &usage_hash);
     assert_eq!(
-        client.preview_reduce_session_cap(&s_id, &50).rejection_reason,
+        client
+            .preview_reduce_session_cap(&s_id, &50)
+            .rejection_reason,
         CapReductionRejectionReason::AlreadySettled
     );
 
@@ -5295,7 +5292,9 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     );
     client.cancel(&c_id);
     assert_eq!(
-        client.preview_reduce_session_cap(&c_id, &50).rejection_reason,
+        client
+            .preview_reduce_session_cap(&c_id, &50)
+            .rejection_reason,
         CapReductionRejectionReason::AlreadyCancelled
     );
 
@@ -5310,7 +5309,9 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     );
     client.reject(&r_id);
     assert_eq!(
-        client.preview_reduce_session_cap(&r_id, &50).rejection_reason,
+        client
+            .preview_reduce_session_cap(&r_id, &50)
+            .rejection_reason,
         CapReductionRejectionReason::AlreadyRejected
     );
 
@@ -5320,9 +5321,18 @@ fn preview_reduce_session_cap_calculates_exact_refund_and_exposure_reduction() {
     let buyer_exposure_before = client.get_buyer_exposure(&buyer, &asset);
 
     client.reduce_session_cap(&session_id, &600);
-    assert_eq!(token.balance(&buyer), balance_before + preview.refund_amount);
-    assert_eq!(client.get_escrow_liability(&asset), liability_before - preview.exposure_reduction);
-    assert_eq!(client.get_buyer_exposure(&buyer, &asset), buyer_exposure_before - preview.exposure_reduction);
+    assert_eq!(
+        token.balance(&buyer),
+        balance_before + preview.refund_amount
+    );
+    assert_eq!(
+        client.get_escrow_liability(&asset),
+        liability_before - preview.exposure_reduction
+    );
+    assert_eq!(
+        client.get_buyer_exposure(&buyer, &asset),
+        buyer_exposure_before - preview.exposure_reduction
+    );
 }
 
 #[test]
@@ -5416,7 +5426,7 @@ fn creation_pause_requires_admin_and_fails_closed_before_transfer() {
 }
 
 #[test]
-fn solvency_query_reports_ordered_mixed_health_with_defined_edge_cases() {
+fn pause_and_resume_creation_rejects_duplicate_transitions() {
     let env = Env::default();
     env.mock_all_auths_allowing_non_root_auth();
     let contract_id = env.register(UptoSessionContract, ());

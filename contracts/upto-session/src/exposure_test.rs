@@ -95,9 +95,6 @@ fn fixture() -> Fixture {
 }
 
 fn open(f: &Fixture, buyer: &Address, asset: &Address, amount: i128, salt: u8) -> BytesN<32> {
-    let tag = hash(&f.env, salt);
-    f.client
-        .create_session(buyer, &f.seller, asset, &amount, &50, &tag, &tag)
     f.client.create_session(
         buyer,
         &f.seller,
@@ -116,11 +113,6 @@ fn try_open(
     amount: i128,
     salt: u8,
 ) -> Result<BytesN<32>, ContractError> {
-    let tag = hash(&f.env, salt);
-    match f
-        .client
-        .try_create_session(buyer, &f.seller, asset, &amount, &50, &tag, &tag)
-    {
     match f.client.try_create_session(
         buyer,
         &f.seller,
@@ -270,7 +262,6 @@ fn asset_ceiling_is_exact_and_checked_before_authorization_or_transfer() {
         &100,
         &50,
         &hash(&env, 1),
-        &hash(&env, 1),
         &next_idempotency_key(&env),
     );
     client.create_session(
@@ -279,7 +270,6 @@ fn asset_ceiling_is_exact_and_checked_before_authorization_or_transfer() {
         &asset,
         &200,
         &50,
-        &hash(&env, 2),
         &hash(&env, 2),
         &next_idempotency_key(&env),
     );
@@ -294,7 +284,6 @@ fn asset_ceiling_is_exact_and_checked_before_authorization_or_transfer() {
             &asset,
             &1,
             &50,
-            &hash(&env, 3),
             &hash(&env, 3),
             &next_idempotency_key(&env),
         ),
@@ -526,7 +515,6 @@ fn buyer_ceiling_is_checked_before_buyer_authorization() {
         &200,
         &50,
         &hash(&env, 1),
-        &hash(&env, 1),
         &next_idempotency_key(&env),
     );
 
@@ -538,7 +526,6 @@ fn buyer_ceiling_is_checked_before_buyer_authorization() {
             &asset,
             &1,
             &50,
-            &hash(&env, 2),
             &hash(&env, 2),
             &next_idempotency_key(&env),
         ),

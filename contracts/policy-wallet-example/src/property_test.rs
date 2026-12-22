@@ -13,7 +13,7 @@ use proptest::{
     prelude::*,
     test_runner::{Config as ProptestConfig, RngSeed},
 };
-use soroban_sdk::{testutils::storage::Instance as _, xdr::ToXdr, Bytes};
+use soroban_sdk::{xdr::ToXdr, Bytes};
 use std::collections::BTreeMap;
 
 const POLICY_CASES: u32 = 64;
@@ -223,7 +223,6 @@ fn build_policy(env: &Env, actors: &Actors, spec: &PolicySpec) -> SpendingPolicy
         seller_limits,
         asset_limits,
         resource_limits,
-        revision: 0,
     }
 }
 
@@ -802,8 +801,8 @@ fn multi_agent_steps_strategy() -> impl Strategy<Value = std::vec::Vec<(u8, Step
         0_u8..10,
         any::<i128>(),
         any::<bool>(),
-    ).prop_map(|(agent, (advance, advance_by, seller, asset, resource, amount, raw_amount, authorize))| {
-        (agent, Step { advance, advance_by, seller, asset, resource, amount, raw_amount, authorize })
+    ).prop_map(|(advance, advance_by, seller, asset, resource, amount, raw_amount, authorize)| {
+        Step { advance, advance_by, seller, asset, resource, amount, raw_amount, authorize }
     })), 3..30)
 }
 
@@ -878,7 +877,7 @@ proptest! {
             let before_storage = snapshot(&env, &wallet);
             let checked = defined(client.try_check_payment(args.0, args.1, args.2, args.3, args.4));
             prop_assert_eq!(checked, expected);
-            prop_assert_eq!(snapshot(&env, &wallet), before_storage);
+            prop_assert_eq!(snapshot(&env, &wallet), before_storage.clone());
 
             if step.authorize {
                 let authorized = defined(client.try_authorize_payment(args.0, args.1, args.2, args.3, args.4));
@@ -1014,7 +1013,7 @@ fn p10_counter_arithmetic_boundaries_and_rollover() {
 
     // Day rollover: advance ledger by LEDGERS_PER_DAY
     let next_day_ledger = env.ledger().sequence() + LEDGERS_PER_DAY;
-    env.ledger().with_mut(|l| l.sequence = next_day_ledger);
+    env.ledger().with_mut(|l| l.sequence_number = next_day_ledger);
 
     // Counters reset on the new day
     assert_eq!(client.authorized_count_today(&actors.agent), 0);

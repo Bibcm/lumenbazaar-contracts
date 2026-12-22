@@ -625,7 +625,6 @@ mod tests {
                 resource_hash: &resource_hash,
                 idempotency_key: &idempotency_key,
                 sequence,
-                idempotency_key: &idempotency_key,
             };
 
             env.register_at(&contract, crate::UptoSessionContract, ());

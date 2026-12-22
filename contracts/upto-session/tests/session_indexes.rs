@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{storage::Persistent as _, Address as _, Ledger as _},
     Address, BytesN, Env, Vec,
 };
 use upto_session::{
@@ -239,10 +239,8 @@ fn session_indexes_and_counters_ttl_lifecycle_at_threshold_boundaries() {
         let buyer_total_key = storage::DataKey::BuyerTotalSessions(buyer.clone());
         let seller_key = storage::DataKey::SellerOpenSessions(seller.clone());
         let liability_key = storage::DataKey::Liability(asset.clone());
-        let seller_exposure_key =
-            storage::DataKey::SellerExposure(seller.clone(), asset.clone());
-        let buyer_exposure_key =
-            storage::DataKey::BuyerExposure(buyer.clone(), asset.clone());
+        let seller_exposure_key = storage::DataKey::SellerExposure(seller.clone(), asset.clone());
+        let buyer_exposure_key = storage::DataKey::BuyerExposure(buyer.clone(), asset.clone());
 
         // Verify all indexes and aggregate counters start with full extension TTL
         for key in [
@@ -319,19 +317,13 @@ fn session_indexes_and_counters_ttl_lifecycle_at_threshold_boundaries() {
         .unwrap();
 
         // Terminal transitions preserve lookup availability
-        let found_by_resource = storage::read_sessions_by_commitment(
-            &env,
-            &CommitmentKind::Resource,
-            &commitment,
-        );
+        let found_by_resource =
+            storage::read_sessions_by_commitment(&env, &CommitmentKind::Resource, &commitment);
         assert_eq!(found_by_resource.len(), 1);
         assert_eq!(found_by_resource.get(0), Some(session_id.clone()));
 
-        let found_by_usage = storage::read_sessions_by_commitment(
-            &env,
-            &CommitmentKind::Usage,
-            &usage_commitment,
-        );
+        let found_by_usage =
+            storage::read_sessions_by_commitment(&env, &CommitmentKind::Usage, &usage_commitment);
         assert_eq!(found_by_usage.len(), 1);
         assert_eq!(found_by_usage.get(0), Some(session_id));
 
@@ -352,10 +344,7 @@ fn session_index_consistency_audit_detects_mismatches_and_valid_state() {
     let contract = env.register(UptoSessionContract, ());
     let admin = Address::generate(&env);
     let seller = Address::generate(&env);
-    let token_contract = env.register(
-        test_token::TestTokenContract,
-        (),
-    );
+    let token_contract = env.register(test_token::TestTokenContract, ());
     let token_client = test_token::TestTokenContractClient::new(&env, &token_contract);
     token_client.mock_all_auths().initialize(&admin);
 
@@ -381,10 +370,14 @@ fn session_index_consistency_audit_detects_mismatches_and_valid_state() {
     });
 
     // Audit before indexing resource commitment detects mismatch
-    let audit_res = client.audit_session_index_consistency(&Vec::from_array(&env, [open_session.id.clone()]));
+    let audit_res =
+        client.audit_session_index_consistency(&Vec::from_array(&env, [open_session.id.clone()]));
     assert_eq!(audit_res.is_consistent, false);
     assert_eq!(audit_res.mismatches.len(), 1);
-    assert_eq!(audit_res.mismatches.get(0).unwrap().category, upto_session::AuditIndexCategory::ResourceCommitment);
+    assert_eq!(
+        audit_res.mismatches.get(0).unwrap().category,
+        upto_session::AuditIndexCategory::ResourceCommitment
+    );
 
     // Index resource commitment
     env.as_contract(&contract, || {
@@ -393,17 +386,23 @@ fn session_index_consistency_audit_detects_mismatches_and_valid_state() {
             &CommitmentKind::Resource,
             &open_session.resource_hash,
             &open_session.id,
-        ).unwrap();
+        )
+        .unwrap();
     });
 
     // Audit after indexing passes
-    let audit_res_ok = client.audit_session_index_consistency(&Vec::from_array(&env, [open_session.id.clone()]));
+    let audit_res_ok =
+        client.audit_session_index_consistency(&Vec::from_array(&env, [open_session.id.clone()]));
     assert_eq!(audit_res_ok.is_consistent, true);
     assert_eq!(audit_res_ok.mismatches.len(), 0);
 
     // Unknown session ID returns SessionNotFound
     let unknown_id = BytesN::from_array(&env, &[99; 32]);
-    let audit_unknown = client.audit_session_index_consistency(&Vec::from_array(&env, [unknown_id]));
+    let audit_unknown =
+        client.audit_session_index_consistency(&Vec::from_array(&env, [unknown_id]));
     assert_eq!(audit_unknown.is_consistent, false);
-    assert_eq!(audit_unknown.mismatches.get(0).unwrap().category, upto_session::AuditIndexCategory::SessionNotFound);
+    assert_eq!(
+        audit_unknown.mismatches.get(0).unwrap().category,
+        upto_session::AuditIndexCategory::SessionNotFound
+    );
 }

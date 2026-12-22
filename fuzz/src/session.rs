@@ -167,10 +167,8 @@ pub fn create(data: &[u8]) {
         _ => 0,
     };
     let resource = input.hash(env, 30, 7);
-    let idempotency_key = input.hash(env, 64, 9);
     let before = h.observe();
 
-    let idempotency_key = BytesN::from_array(env, &[1; 32]);
     let idempotency_key = BytesN::from_array(env, &input.array::<32>(64));
     if input.u8(63) % 2 == 1 {
         let args = vec![
@@ -257,7 +255,6 @@ pub fn settle(data: &[u8]) {
         &cap,
         &expiry,
         &BytesN::from_array(env, &[7; 32]),
-        &BytesN::from_array(env, &[1; 32]),
         &BytesN::from_array(env, &[9; 32]),
     );
     let state = input.u8(17) % 5;
