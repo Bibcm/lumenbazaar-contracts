@@ -9,8 +9,9 @@ pub mod validation;
 
 pub use errors::ContractError;
 pub use types::{
-    AdminRotation, AssetPolicy, AssetStatus, BatchRecoveryResult, BatchRecoveryStatus,
-    ContractConfiguration, OperationalState, Session, SessionStatus,
+    ActiveSessionLiabilityEntry, ActiveSessionLiabilityPage, AdminRotation, AssetPolicy,
+    AssetStatus, BatchRecoveryResult, BatchRecoveryStatus, ContractConfiguration, OperationalState,
+    Session, SessionStatus,
 };
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
@@ -22,6 +23,8 @@ pub const INTERFACE_VERSION: u32 = 3;
 pub const CONFIGURATION_RESPONSE_VERSION: u32 = 1;
 pub const MAX_SUPPORTED_ASSETS: u32 = 16;
 pub const MAX_RECOVERY_BATCH_SIZE: u32 = 8;
+pub const LIABILITY_CURSOR_RESPONSE_VERSION: u32 = 1;
+pub const MAX_LIABILITY_CURSOR_PAGE_SIZE: u32 = 16;
 
 #[contractimpl]
 impl UptoSessionContract {
@@ -261,6 +264,7 @@ impl UptoSessionContract {
         };
 
         storage::write_session(&env, &session);
+        storage::link_active_session(&env, &session);
         events::publish_session_created(&env, &session);
 
         Ok(session_id)
@@ -349,6 +353,7 @@ impl UptoSessionContract {
         session.escrowed_amount = 0;
         session.usage_hash = Some(usage_hash.clone());
         session.status = SessionStatus::Settled;
+        storage::unlink_active_session(&env, &session);
         storage::write_session(&env, &session);
         events::publish_session_settled(
             &env,
@@ -402,6 +407,7 @@ impl UptoSessionContract {
         )?;
         session.escrowed_amount = 0;
         session.status = SessionStatus::Cancelled;
+        storage::unlink_active_session(&env, &session);
         storage::write_session(&env, &session);
         events::publish_session_cancelled(
             &env,
@@ -499,6 +505,82 @@ impl UptoSessionContract {
         Ok(storage::read_liability(&env, &asset))
     }
 
+    /// Read-only, bounded, deterministic cursor over the sessions that
+    /// currently hold an asset's escrow liability.
+    ///
+    /// - `cursor` is `None` for the first page, or the opaque session ID
+    ///   returned as `next_cursor` by the previous page.
+    /// - `limit` must be between 1 and `MAX_LIABILITY_CURSOR_PAGE_SIZE`.
+    /// - Entries appear in creation order; each `escrowed_amount` is that
+    ///   session's liability contribution, so paginating to exhaustion sums to
+    ///   `get_escrow_liability(asset)`.
+    /// - A stale bookmark (finalized, missing, or belonging to another asset)
+    ///   fails closed with `StaleSessionCursor`; the caller restarts from
+    ///   `None`, which then reflects the surviving active sessions.
+    ///
+    /// The query requires no authorization, performs no storage writes, and
+    /// emits no contract events, so replaying an unchanged cursor returns an
+    /// identical page.
+    pub fn get_active_session_liability(
+        env: Env,
+        asset: Address,
+        cursor: Option<BytesN<32>>,
+        limit: u32,
+    ) -> Result<ActiveSessionLiabilityPage, ContractError> {
+        if !storage::has_admin(&env) {
+            return Err(ContractError::NotInitialized);
+        }
+        if !storage::is_supported_asset(&env, &asset) {
+            return Err(ContractError::UnsupportedAsset);
+        }
+        if limit == 0 || limit > MAX_LIABILITY_CURSOR_PAGE_SIZE {
+            return Err(ContractError::InvalidCursorPage);
+        }
+
+        let mut current = match cursor {
+            None => storage::read_active_session_head(&env, &asset),
+            Some(bookmark) => {
+                let session = storage::read_session(&env, &bookmark)
+                    .ok_or(ContractError::StaleSessionCursor)?;
+                if session.status != SessionStatus::Open || session.asset != asset {
+                    return Err(ContractError::StaleSessionCursor);
+                }
+                Some(bookmark)
+            }
+        };
+
+        let mut entries = Vec::new(&env);
+        while entries.len() < usize::try_from(limit).expect("bounded limit") {
+            let session_id = match current.clone() {
+                Some(session_id) => session_id,
+                None => break,
+            };
+            let Some(node) = storage::read_active_session_node(&env, &session_id) else {
+                break;
+            };
+            if let Some(session) = storage::read_session(&env, &session_id) {
+                if session.status == SessionStatus::Open && session.asset == asset {
+                    entries.push_back(ActiveSessionLiabilityEntry {
+                        session_id: session_id.clone(),
+                        buyer: session.buyer,
+                        escrowed_amount: session.escrowed_amount,
+                        expires_at_ledger: session.expires_at_ledger,
+                    });
+                }
+            }
+            current = node.next;
+        }
+
+        Ok(ActiveSessionLiabilityPage {
+            response_version: LIABILITY_CURSOR_RESPONSE_VERSION,
+            asset,
+            asset_liability: storage::read_liability(&env, &asset),
+            entries,
+            max_page_size: MAX_LIABILITY_CURSOR_PAGE_SIZE,
+            next_cursor: current,
+        })
+    }
+
     pub fn extend_ttl(env: Env, session_id: BytesN<32>) -> Result<(), ContractError> {
         let session =
             storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
@@ -552,6 +634,7 @@ fn recover_open_session(env: &Env, session: &mut Session) -> Result<(), Contract
     )?;
     session.escrowed_amount = 0;
     session.status = SessionStatus::Expired;
+    storage::unlink_active_session(env, session);
     storage::write_session(env, session);
     events::publish_session_recovered(env, session, refunded_amount);
     Ok(())

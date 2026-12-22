@@ -16,6 +16,10 @@ const propertyTests = readFileSync(
   join(repoRoot, "contracts", "upto-session", "src", "property_test.rs"),
   "utf8",
 );
+const storageTests = readFileSync(
+  join(repoRoot, "contracts", "upto-session", "src", "storage.rs"),
+  "utf8",
+);
 
 const controls = [
   {
@@ -73,6 +77,16 @@ const controls = [
       "nested_token_callback_cannot_reenter_a_terminal_transition",
     ],
   },
+  {
+    name: "Active-session liability cursor",
+    tests: [
+      "active_session_liability_cursor_paginates_in_creation_order_and_sums_to_liability",
+      "liability_cursor_rejects_invalid_limits_and_uninitialized_or_deprecated_assets",
+      "liability_cursor_fails_closed_on_stale_and_cross_asset_bookmarks",
+      "liability_cursor_tracks_every_terminal_transition_including_batch_recovery",
+      "active_session_index_links_and_unlinks_in_creation_order",
+    ],
+  },
 ];
 
 for (const control of controls) {
@@ -83,7 +97,12 @@ for (const control of controls) {
     if (!checklist.includes(test)) {
       throw new Error(`Checklist does not cite ${test}`);
     }
-    if (!tests.includes(test) && !validation.includes(test) && !propertyTests.includes(test)) {
+    if (
+      !tests.includes(test) &&
+      !validation.includes(test) &&
+      !propertyTests.includes(test) &&
+      !storageTests.includes(test)
+    ) {
       throw new Error(`Cited test does not exist: ${test}`);
     }
   }

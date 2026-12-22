@@ -40,6 +40,7 @@ const requiredFunctions = [
   "recover_expired",
   "recover_expired_batch",
   "extend_ttl",
+  "get_active_session_liability",
 ];
 const requiredErrors = [
   "AlreadyInitialized",
@@ -77,6 +78,8 @@ const requiredErrors = [
   "AssetNotActive",
   "AssetNotDeprecated",
   "AssetLiabilityOutstanding",
+  "InvalidCursorPage",
+  "StaleSessionCursor",
 ];
 
 for (const item of [...requiredFunctions, ...requiredErrors]) {

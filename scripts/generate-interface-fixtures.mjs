@@ -54,10 +54,10 @@ if (events.map((event) => event.name).join(",") !== expectedEventNames.join(",")
   throw new Error("Canonical spec public event set changed.");
 }
 if (
-  errorEntry.udt_error_enum_v0.cases.length !== 35 ||
+  errorEntry.udt_error_enum_v0.cases.length !== 37 ||
   errorEntry.udt_error_enum_v0.cases.some((entry, index) => entry.value !== index + 1)
 ) {
-  throw new Error("ContractError golden mapping must contain contiguous codes 1 through 35.");
+  throw new Error("ContractError golden mapping must contain contiguous codes 1 through 37.");
 }
 for (const event of events) {
   const version = event.fields.find((field) => field.name === "event_version");
@@ -67,6 +67,9 @@ for (const event of events) {
 }
 if (!methods.includes("interface_version")) {
   throw new Error("Canonical spec is missing interface_version.");
+}
+if (!methods.includes("get_active_session_liability")) {
+  throw new Error("Canonical spec is missing the active-session liability cursor query.");
 }
 
 const fixture = {

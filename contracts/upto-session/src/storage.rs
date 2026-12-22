@@ -1,7 +1,9 @@
-use crate::{AdminRotation, AssetStatus, ContractError, OperationalState, Session};
+use crate::{
+    ActiveSessionIndexNode, AdminRotation, AssetStatus, ContractError, OperationalState, Session,
+};
 use soroban_sdk::{contracttype, Address, BytesN, Env, Vec};
 
-pub const STORAGE_LAYOUT_VERSION: u32 = 3;
+pub const STORAGE_LAYOUT_VERSION: u32 = 4;
 pub const DEFAULT_TTL_THRESHOLD: u32 = 100_000;
 pub const TTL_EXTENSION_AMOUNT: u32 = 1_000_000;
 
@@ -18,6 +20,9 @@ pub enum DataKey {
     SupportedAssets,
     OperationalState,
     Liability(Address),
+    ActiveSessionNode(BytesN<32>),
+    ActiveSessionHead(Address),
+    ActiveSessionTail(Address),
 }
 
 pub fn write_storage_layout_version(env: &Env) {
@@ -181,6 +186,7 @@ pub fn write_session(env: &Env, session: &Session) {
 
 pub fn extend_session_and_liability_ttl(env: &Env, session: &Session) {
     extend_session_ttl(env, &session.id);
+    extend_active_index_ttl(env, &session.asset);
     let liability_key = DataKey::Liability(session.asset.clone());
     if env.storage().persistent().has(&liability_key) {
         env.storage().persistent().extend_ttl(
@@ -209,6 +215,125 @@ pub fn extend_session_ttl(env: &Env, session_id: &BytesN<32>) {
         DEFAULT_TTL_THRESHOLD,
         TTL_EXTENSION_AMOUNT,
     );
+}
+
+pub fn read_active_session_node(
+    env: &Env,
+    session_id: &BytesN<32>,
+) -> Option<ActiveSessionIndexNode> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ActiveSessionNode(session_id.clone()))
+}
+
+fn write_active_session_node(env: &Env, session_id: &BytesN<32>, node: &ActiveSessionIndexNode) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::ActiveSessionNode(session_id.clone()), node);
+}
+
+fn remove_active_session_node(env: &Env, session_id: &BytesN<32>) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::ActiveSessionNode(session_id.clone()));
+}
+
+pub fn read_active_session_head(env: &Env, asset: &Address) -> Option<BytesN<32>> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ActiveSessionHead(asset.clone()))
+}
+
+pub fn read_active_session_tail(env: &Env, asset: &Address) -> Option<BytesN<32>> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ActiveSessionTail(asset.clone()))
+}
+
+fn write_active_session_endpoint(
+    env: &Env,
+    key: DataKey,
+    session_id: Option<BytesN<32>>,
+) {
+    match session_id {
+        Some(id) => env.storage().persistent().set(&key, &id),
+        None => env.storage().persistent().remove(&key),
+    }
+}
+
+fn write_active_session_head(env: &Env, asset: &Address, session_id: Option<BytesN<32>>) {
+    write_active_session_endpoint(env, DataKey::ActiveSessionHead(asset.clone()), session_id);
+}
+
+fn write_active_session_tail(env: &Env, asset: &Address, session_id: Option<BytesN<32>>) {
+    write_active_session_endpoint(env, DataKey::ActiveSessionTail(asset.clone()), session_id);
+}
+
+/// Appends an open session to its asset's active-session index.
+pub fn link_active_session(env: &Env, session: &Session) {
+    let asset = session.asset.clone();
+    let tail = read_active_session_tail(env, &asset);
+    write_active_session_node(
+        env,
+        &session.id,
+        &ActiveSessionIndexNode {
+            prev: tail.clone(),
+            next: None,
+        },
+    );
+    match tail {
+        Some(previous_tail) => {
+            if let Some(mut previous_node) = read_active_session_node(env, &previous_tail) {
+                previous_node.next = Some(session.id.clone());
+                write_active_session_node(env, &previous_tail, &previous_node);
+            }
+        }
+        None => write_active_session_head(env, &asset, Some(session.id.clone())),
+    }
+    write_active_session_tail(env, &asset, Some(session.id.clone()));
+    extend_active_index_ttl(env, &asset);
+}
+
+/// Removes a session from its asset's active-session index. Missing nodes are
+/// ignored so terminal replays stay idempotent.
+pub fn unlink_active_session(env: &Env, session: &Session) {
+    let asset = session.asset.clone();
+    let Some(node) = read_active_session_node(env, &session.id) else {
+        return;
+    };
+    match node.prev.clone() {
+        Some(previous) => {
+            if let Some(mut previous_node) = read_active_session_node(env, &previous) {
+                previous_node.next = node.next.clone();
+                write_active_session_node(env, &previous, &previous_node);
+            }
+        }
+        None => write_active_session_head(env, &asset, node.next.clone()),
+    }
+    match node.next.clone() {
+        Some(next) => {
+            if let Some(mut next_node) = read_active_session_node(env, &next) {
+                next_node.prev = node.prev.clone();
+                write_active_session_node(env, &next, &next_node);
+            }
+        }
+        None => write_active_session_tail(env, &asset, node.prev.clone()),
+    }
+    remove_active_session_node(env, &session.id);
+    extend_active_index_ttl(env, &asset);
+}
+
+pub fn extend_active_index_ttl(env: &Env, asset: &Address) {
+    for key in [
+        DataKey::ActiveSessionHead(asset.clone()),
+        DataKey::ActiveSessionTail(asset.clone()),
+    ] {
+        if env.storage().persistent().has(&key) {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -277,6 +402,67 @@ mod tests {
 
             assert!(has_session(&env, &session.id));
             assert_eq!(read_session(&env, &session.id), Some(session));
+        });
+    }
+
+    #[test]
+    fn active_session_index_links_and_unlinks_in_creation_order() {
+        let env = Env::default();
+        let contract_id = env.register(crate::UptoSessionContract, ());
+
+        env.as_contract(&contract_id, || {
+            let mut sessions = [sample_session(&env), sample_session(&env), sample_session(&env)];
+            for (index, session) in sessions.iter_mut().enumerate() {
+                session.id = BytesN::from_array(&env, &[u8::try_from(index + 1).unwrap(); 32]);
+            }
+            let asset = sessions[0].asset.clone();
+
+            assert_eq!(read_active_session_head(&env, &asset), None);
+            assert_eq!(read_active_session_tail(&env, &asset), None);
+
+            for session in sessions.iter() {
+                link_active_session(&env, session);
+            }
+            assert_eq!(read_active_session_head(&env, &asset), Some(sessions[0].id.clone()));
+            assert_eq!(read_active_session_tail(&env, &asset), Some(sessions[2].id.clone()));
+            assert_eq!(
+                read_active_session_node(&env, &sessions[1].id),
+                Some(ActiveSessionIndexNode {
+                    prev: Some(sessions[0].id.clone()),
+                    next: Some(sessions[2].id.clone()),
+                })
+            );
+
+            unlink_active_session(&env, &sessions[1]);
+            assert_eq!(
+                read_active_session_node(&env, &sessions[0].id),
+                Some(ActiveSessionIndexNode {
+                    prev: None,
+                    next: Some(sessions[2].id.clone()),
+                })
+            );
+            assert_eq!(
+                read_active_session_node(&env, &sessions[2].id),
+                Some(ActiveSessionIndexNode {
+                    prev: Some(sessions[0].id.clone()),
+                    next: None,
+                })
+            );
+            assert_eq!(read_active_session_node(&env, &sessions[1].id), None);
+
+            unlink_active_session(&env, &sessions[0]);
+            assert_eq!(read_active_session_head(&env, &asset), Some(sessions[2].id.clone()));
+            assert_eq!(
+                read_active_session_node(&env, &sessions[2].id),
+                Some(ActiveSessionIndexNode { prev: None, next: None })
+            );
+
+            unlink_active_session(&env, &sessions[2]);
+            assert_eq!(read_active_session_head(&env, &asset), None);
+            assert_eq!(read_active_session_tail(&env, &asset), None);
+
+            unlink_active_session(&env, &sessions[2]);
+            assert_eq!(read_active_session_head(&env, &asset), None);
         });
     }
 }

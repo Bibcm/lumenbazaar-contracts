@@ -20,6 +20,7 @@ This checklist records the contract controls that are ready for audit review.
 | Generated state-machine invariants | Complete | `generated_sequences_preserve_value_caps_and_isolation`, `docs/property-testing.md` | Fixed-seed generated actions assert value conservation, caps, terminal immutability, wrong-signer rejection, and cross-session/cross-asset isolation. |
 | Adversarial token behavior | Complete | `adversarial_create_failures_roll_back_funds_liability_and_sequence`, `adversarial_terminal_failures_leave_the_session_open_and_funded`, `nested_token_callback_cannot_reenter_a_terminal_transition` | Failed, under-reporting, partial, and nested token behavior cannot partially commit escrow state; exact balance deltas are checked around transfers. |
 
+| Active-session liability cursor | Complete | `active_session_liability_cursor_paginates_in_creation_order_and_sums_to_liability`, `liability_cursor_rejects_invalid_limits_and_uninitialized_or_deprecated_assets`, `liability_cursor_fails_closed_on_stale_and_cross_asset_bookmarks`, `liability_cursor_tracks_every_terminal_transition_including_batch_recovery`, `active_session_index_links_and_unlinks_in_creation_order` | The read-only cursor pages open sessions in creation order, sums to aggregate liability, requires no authorization or events, and fails closed on invalid page sizes and stale or cross-asset bookmarks while every terminal transition unlinks the active-session index. |
 ## Remaining Review Notes
 
 - `policy-wallet-example` is not audited wallet infrastructure.

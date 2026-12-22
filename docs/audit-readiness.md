@@ -21,6 +21,7 @@ The review target is the `upto-session` contract public interface:
 - `remove_asset(asset)`
 - `get_session(session_id)`
 - `get_escrow_liability(asset)`
+- `get_active_session_liability(asset, cursor, limit)`
 - `settle(session_id, actual_amount, usage_hash)`
 - `cancel(session_id)`
 - `recover_expired(session_id)`

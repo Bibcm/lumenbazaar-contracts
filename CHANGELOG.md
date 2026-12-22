@@ -8,6 +8,7 @@
 - Add two-step administrator proposal, acceptance, cancellation, expiry, and query behavior.
 - Preserve the current administrator's exclusive privileges until explicit acceptance.
 - Add a supported-asset escrow liability query for custody reconciliation.
+- Add a read-only active-session liability cursor query with bounded pages, ordered entries, stale-bookmark failure, and additive error codes 36 and 37.
 - Add branch, review, ownership, release, and emergency-change governance.
 
 ## v0.2.0-testnet.20261007

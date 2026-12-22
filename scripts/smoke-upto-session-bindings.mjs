@@ -30,6 +30,7 @@ const requiredMethods = [
   "recover_expired",
   "recover_expired_batch",
   "extend_ttl",
+  "get_active_session_liability",
 ];
 
 if (typeof bindings.Client !== "function") {
@@ -56,6 +57,12 @@ if (bindings.ContractError?.[32]?.message !== "InvalidAssetInterface") {
 }
 if (bindings.ContractError?.[35]?.message !== "AssetLiabilityOutstanding") {
   throw new Error("Expected complete asset lifecycle error mapping");
+}
+if (bindings.ContractError?.[36]?.message !== "InvalidCursorPage") {
+  throw new Error("Expected liability cursor page-size error mapping");
+}
+if (bindings.ContractError?.[37]?.message !== "StaleSessionCursor") {
+  throw new Error("Expected liability cursor stale-bookmark error mapping");
 }
 if (packageJson.version !== "3.0.0") {
   throw new Error("Expected generated binding package version 3.0.0");

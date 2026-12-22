@@ -1,7 +1,7 @@
 {
   "contractVersion": "0.3.0",
   "interfaceVersion": 3,
-  "sourceSpecSha256": "1958bdd8f4654d58a215d8b4a597a053aae8eadeb9c04de848c075ba963d703d",
+  "sourceSpecSha256": "4954fc84da9f67137f3db2081283026cbc978f399287d4da5c14095e199223e2",
   "methods": [
     "accept_admin",
     "cancel",
@@ -9,6 +9,7 @@
     "create_session",
     "deprecate_asset",
     "extend_ttl",
+    "get_active_session_liability",
     "get_admin",
     "get_admin_rotation",
     "get_asset_max_session_amount",
@@ -538,6 +539,14 @@
     {
       "name": "AssetLiabilityOutstanding",
       "value": 35
+    },
+    {
+      "name": "InvalidCursorPage",
+      "value": 36
+    },
+    {
+      "name": "StaleSessionCursor",
+      "value": 37
     }
   ]
 }

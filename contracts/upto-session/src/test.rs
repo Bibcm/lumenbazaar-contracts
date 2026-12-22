@@ -3046,3 +3046,315 @@ fn extend_ttl_rejects_missing_session() {
         Err(Ok(ContractError::SessionNotFound))
     );
 }
+
+#[test]
+fn active_session_liability_cursor_paginates_in_creation_order_and_sums_to_liability() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let first_asset = create_test_asset(&env, &buyer, 1_000);
+    let second_asset = create_test_asset(&env, &buyer, 500);
+    client.initialize(
+        &admin,
+        &soroban_sdk::vec![
+            &env,
+            asset_policy(&first_asset, 500),
+            asset_policy(&second_asset, 500)
+        ],
+    );
+
+    let resource_first = BytesN::from_array(&env, &[91; 32]);
+    let resource_second = BytesN::from_array(&env, &[92; 32]);
+    let usage_hash = BytesN::from_array(&env, &[93; 32]);
+    let first_session = client.create_session(
+        &buyer,
+        &seller,
+        &first_asset,
+        &100,
+        &50,
+        &resource_first,
+    );
+    let second_asset_session = client.create_session(
+        &buyer,
+        &seller,
+        &second_asset,
+        &70,
+        &50,
+        &resource_second,
+    );
+    let third_session = client.create_session(
+        &buyer,
+        &seller,
+        &first_asset,
+        &200,
+        &50,
+        &resource_first,
+    );
+    let fourth_session = client.create_session(
+        &buyer,
+        &seller,
+        &first_asset,
+        &50,
+        &50,
+        &resource_first,
+    );
+
+    let none_cursor: Option<BytesN<32>> = None;
+    let auth_count_before = env.auths().len();
+    let event_count_before = escrow_event_count(&env, &contract_id);
+
+    let first_page = client.get_active_session_liability(&first_asset, &none_cursor, &2);
+    assert_eq!(first_page.response_version, 1);
+    assert_eq!(first_page.asset, first_asset);
+    assert_eq!(first_page.asset_liability, 350);
+    assert_eq!(first_page.max_page_size, 16);
+    assert_eq!(first_page.entries.len(), 2);
+    assert_eq!(first_page.entries.get(0).unwrap().session_id, first_session);
+    assert_eq!(first_page.entries.get(0).unwrap().buyer, buyer);
+    assert_eq!(first_page.entries.get(0).unwrap().escrowed_amount, 100);
+    assert_eq!(first_page.entries.get(0).unwrap().expires_at_ledger, 50);
+    assert_eq!(first_page.entries.get(1).unwrap().session_id, third_session);
+    assert_eq!(first_page.entries.get(1).unwrap().escrowed_amount, 200);
+    assert_eq!(first_page.next_cursor, Some(fourth_session.clone()));
+
+    let replayed_page = client.get_active_session_liability(&first_asset, &none_cursor, &2);
+    assert_eq!(replayed_page, first_page);
+
+    let second_page = client.get_active_session_liability(
+        &first_asset,
+        &first_page.next_cursor,
+        &2,
+    );
+    assert_eq!(second_page.entries.len(), 1);
+    assert_eq!(second_page.entries.get(0).unwrap().session_id, fourth_session);
+    assert_eq!(second_page.entries.get(0).unwrap().escrowed_amount, 50);
+    assert_eq!(second_page.next_cursor, None);
+
+    let second_asset_page =
+        client.get_active_session_liability(&second_asset, &none_cursor, &16);
+    assert_eq!(second_asset_page.entries.len(), 1);
+    assert_eq!(
+        second_asset_page.entries.get(0).unwrap().session_id,
+        second_asset_session
+    );
+    assert_eq!(second_asset_page.asset_liability, 70);
+    assert_eq!(second_asset_page.next_cursor, None);
+
+    assert_eq!(env.auths().len(), auth_count_before);
+    assert_eq!(escrow_event_count(&env, &contract_id), event_count_before);
+    assert_eq!(client.get_escrow_liability(&first_asset), 350);
+    let first_entry_amount = first_page.entries.get(0).unwrap().escrowed_amount;
+    let second_entry_amount = first_page.entries.get(1).unwrap().escrowed_amount;
+    let third_entry_amount = second_page.entries.get(0).unwrap().escrowed_amount;
+    assert_eq!(
+        first_entry_amount + second_entry_amount + third_entry_amount,
+        client.get_escrow_liability(&first_asset)
+    );
+
+    client.settle(&third_session, &25, &usage_hash);
+    let settled_cursor_page =
+        client.get_active_session_liability(&first_asset, &none_cursor, &16);
+    assert_eq!(settled_cursor_page.entries.len(), 2);
+    assert_eq!(settled_cursor_page.asset_liability, 150);
+    assert_eq!(settled_cursor_page.next_cursor, None);
+}
+
+#[test]
+fn liability_cursor_rejects_invalid_limits_and_uninitialized_or_deprecated_assets() {
+    let env = Env::default();
+    let uninitialized_id = env.register(UptoSessionContract, ());
+    let uninitialized = UptoSessionContractClient::new(&env, &uninitialized_id);
+    let buyer = Address::generate(&env);
+    let none_cursor: Option<BytesN<32>> = None;
+    let asset = create_test_asset(&env, &buyer, 500);
+    assert_eq!(
+        uninitialized.try_get_active_session_liability(&asset, &none_cursor, &1),
+        Err(Ok(ContractError::NotInitialized))
+    );
+
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let resource_hash = BytesN::from_array(&env, &[94; 32]);
+    initialize_for_asset(&env, &client, &admin, &asset);
+    let session_id = client.create_session(&buyer, &seller, &asset, &100, &50, &resource_hash);
+
+    assert_eq!(
+        client.try_get_active_session_liability(&asset, &none_cursor, &0),
+        Err(Ok(ContractError::InvalidCursorPage))
+    );
+    assert_eq!(
+        client.try_get_active_session_liability(
+            &asset,
+            &none_cursor,
+            &(MAX_LIABILITY_CURSOR_PAGE_SIZE + 1)
+        ),
+        Err(Ok(ContractError::InvalidCursorPage))
+    );
+    assert_eq!(
+        client.try_get_active_session_liability(&Address::generate(&env), &none_cursor, &1),
+        Err(Ok(ContractError::UnsupportedAsset))
+    );
+
+    let boundary_page = client.get_active_session_liability(
+        &asset,
+        &none_cursor,
+        &MAX_LIABILITY_CURSOR_PAGE_SIZE,
+    );
+    assert_eq!(boundary_page.entries.len(), 1);
+    assert_eq!(boundary_page.entries.get(0).unwrap().session_id, session_id);
+    assert_eq!(boundary_page.next_cursor, None);
+
+    client.deprecate_asset(&asset);
+    assert_eq!(
+        client.try_get_active_session_liability(&asset, &none_cursor, &1),
+        Err(Ok(ContractError::UnsupportedAsset))
+    );
+}
+
+#[test]
+fn liability_cursor_fails_closed_on_stale_and_cross_asset_bookmarks() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let first_asset = create_test_asset(&env, &buyer, 500);
+    let second_asset = create_test_asset(&env, &buyer, 500);
+    client.initialize(
+        &admin,
+        &soroban_sdk::vec![
+            &env,
+            asset_policy(&first_asset, 500),
+            asset_policy(&second_asset, 500)
+        ],
+    );
+    let resource_first = BytesN::from_array(&env, &[95; 32]);
+    let resource_second = BytesN::from_array(&env, &[96; 32]);
+    let usage_hash = BytesN::from_array(&env, &[97; 32]);
+    let first_session = client.create_session(
+        &buyer,
+        &seller,
+        &first_asset,
+        &100,
+        &50,
+        &resource_first,
+    );
+    let second_session = client.create_session(
+        &buyer,
+        &seller,
+        &first_asset,
+        &200,
+        &50,
+        &resource_first,
+    );
+    let other_asset_session = client.create_session(
+        &buyer,
+        &seller,
+        &second_asset,
+        &70,
+        &50,
+        &resource_second,
+    );
+
+    let none_cursor: Option<BytesN<32>> = None;
+    let first_page = client.get_active_session_liability(&first_asset, &none_cursor, &1);
+    assert_eq!(first_page.next_cursor, Some(second_session.clone()));
+
+    client.settle(&second_session, &50, &usage_hash);
+    assert_eq!(
+        client.try_get_active_session_liability(&first_asset, &first_page.next_cursor, &1),
+        Err(Ok(ContractError::StaleSessionCursor))
+    );
+    assert_eq!(
+        client.try_get_active_session_liability(
+            &first_asset,
+            &Some(other_asset_session.clone()),
+            &1
+        ),
+        Err(Ok(ContractError::StaleSessionCursor))
+    );
+    assert_eq!(
+        client.try_get_active_session_liability(
+            &first_asset,
+            &Some(BytesN::from_array(&env, &[98; 32])),
+            &1
+        ),
+        Err(Ok(ContractError::StaleSessionCursor))
+    );
+
+    let restarted_page = client.get_active_session_liability(&first_asset, &none_cursor, &16);
+    assert_eq!(restarted_page.entries.len(), 1);
+    assert_eq!(restarted_page.entries.get(0).unwrap().session_id, first_session);
+    assert_eq!(restarted_page.asset_liability, 100);
+    assert_eq!(restarted_page.next_cursor, None);
+
+    client.cancel(&first_session);
+    let empty_page = client.get_active_session_liability(&first_asset, &none_cursor, &16);
+    assert_eq!(empty_page.entries.len(), 0);
+    assert_eq!(empty_page.asset_liability, 0);
+    assert_eq!(empty_page.next_cursor, None);
+}
+
+#[test]
+fn liability_cursor_tracks_every_terminal_transition_including_batch_recovery() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    initialize_for_asset(&env, &client, &admin, &asset);
+    let resource_hash = BytesN::from_array(&env, &[99; 32]);
+    let usage_hash = BytesN::from_array(&env, &[100; 32]);
+
+    let settled = client.create_session(&buyer, &seller, &asset, &100, &50, &resource_hash);
+    let cancelled = client.create_session(&buyer, &seller, &asset, &100, &50, &resource_hash);
+    let recovered = client.create_session(&buyer, &seller, &asset, &100, &10, &resource_hash);
+    let batch_recovered = client.create_session(&buyer, &seller, &asset, &100, &10, &resource_hash);
+    let still_active = client.create_session(&buyer, &seller, &asset, &250, &50, &resource_hash);
+    assert_eq!(client.get_escrow_liability(&asset), 650);
+
+    client.settle(&settled, &40, &usage_hash);
+    client.cancel(&cancelled);
+    env.ledger().set_sequence_number(10);
+    client.recover_expired(&recovered);
+    let batch_results = client
+        .recover_expired_batch(&soroban_sdk::vec![&env, batch_recovered.clone()]);
+    assert_eq!(
+        batch_results.get(0).unwrap().status,
+        BatchRecoveryStatus::Recovered
+    );
+    assert_eq!(
+        client
+            .recover_expired_batch(&soroban_sdk::vec![&env, batch_recovered.clone()])
+            .get(0)
+            .unwrap()
+            .status,
+        BatchRecoveryStatus::AlreadyRecovered
+    );
+
+    let none_cursor: Option<BytesN<32>> = None;
+    let page = client.get_active_session_liability(&asset, &none_cursor, &16);
+    assert_eq!(page.entries.len(), 1);
+    assert_eq!(page.entries.get(0).unwrap().session_id, still_active);
+    assert_eq!(page.entries.get(0).unwrap().escrowed_amount, 250);
+    assert_eq!(page.asset_liability, 250);
+    assert_eq!(page.next_cursor, None);
+
+    env.ledger().set_sequence_number(50);
+    client.recover_expired(&still_active);
+    let drained_page = client.get_active_session_liability(&asset, &none_cursor, &16);
+    assert_eq!(drained_page.entries.len(), 0);
+    assert_eq!(drained_page.asset_liability, 0);
+    assert_eq!(drained_page.next_cursor, None);
+}

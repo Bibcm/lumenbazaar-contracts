@@ -43,6 +43,10 @@ The public `interface_version()` result is `3`; session lifecycle events retain
 event version `2`, while asset activation, asset lifecycle, asset-cap, and
 administrator-rotation events use version `3`.
 
+The additive v3 error codes `36` (`InvalidCursorPage`) and `37`
+(`StaleSessionCursor`) extend the cursor query contract described below;
+every earlier mapping, including codes 23 through 35, is unchanged.
+
 ## Upto Session Functions
 
 | Function | Backend use |
@@ -62,6 +66,7 @@ administrator-rotation events use version `3`.
 | `remove_asset(asset)` | Admin-authorized final removal after deprecation and only when recorded liability is exactly zero. |
 | `get_session(session_id)` | Read current session state for API responses, reconciliation, and settlement guards. |
 | `get_escrow_liability(asset)` | Read aggregate open-session escrow accounting for a supported asset and compare it with contract token custody. |
+| `get_active_session_liability(asset, cursor, limit)` | Read-only, bounded cursor over the open sessions that hold an asset's escrow liability. Start with `cursor = null`, pass each page's `next_cursor` forward, and stop when `next_cursor` is absent. |
 | `settle(session_id, actual_amount, usage_hash)` | Seller-authorized settlement for actual usage. |
 | `cancel(session_id)` | Buyer-authorized cancellation before settlement. |
 | `recover_expired(session_id)` | Permissionless full refund to the stored buyer at or after expiry. |
@@ -179,6 +184,8 @@ codes 23 through 32 without changing the earlier mappings.
 | 33 | `AssetNotActive` | Do not deprecate an unknown or already deprecated asset. |
 | 34 | `AssetNotDeprecated` | Deprecate the asset before requesting final removal. |
 | 35 | `AssetLiabilityOutstanding` | Settle, cancel, or recover every open session before removal. |
+| 36 | `InvalidCursorPage` | Retry the cursor query with a page size between one and 16. |
+| 37 | `StaleSessionCursor` | The bookmark session finalized or belongs to another asset; restart the cursor from `null`. |
 
 ## Hash Inputs
 
@@ -259,6 +266,33 @@ customer identifiers, access tokens, IP addresses, URLs containing private
 parameters, and fine-grained usage logs must remain in access-controlled
 off-chain storage. Use opaque `receiptId` values and coarse measurement units
 that do not reveal private activity.
+
+## Active-Session Liability Cursor
+
+`get_active_session_liability(asset, cursor, limit)` is the explicit,
+reproducible reconciliation boundary between aggregate liability and the open
+sessions that compose it. The contract maintains a per-asset active-session
+index that is updated transactionally with session creation and every terminal
+transition, so index membership is exactly session openness.
+
+Behavior backends can rely on:
+
+- Entries are returned in session creation order for the requested asset only.
+- Each entry carries `session_id`, `buyer`, `escrowed_amount`, and
+  `expires_at_ledger`; `escrowed_amount` is that session's liability
+  contribution, so paginating to exhaustion and summing reproduces
+  `get_escrow_liability(asset)` exactly.
+- `limit` must be between one and the page maximum reported in
+  `max_page_size`; otherwise the call returns `InvalidCursorPage`.
+- `next_cursor` is an opaque session ID bookmark. Pass it as the next call's
+  `cursor`; an absent `next_cursor` ends iteration for the current snapshot.
+- A bookmark that was finalized, removed, or belongs to a different asset
+  returns `StaleSessionCursor` and changes no state; restart from `cursor =
+  null`, which then reflects the surviving active sessions.
+- The query requires no authorization, writes no storage, and emits no
+  contract events, so replaying an unchanged cursor returns an identical page.
+- Uninitialized or non-active assets fail closed with `NotInitialized` or
+  `UnsupportedAsset` exactly like the aggregate liability query.
 
 ## Settlement Guardrails
 
