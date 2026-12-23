@@ -13,7 +13,7 @@ use proptest::{
     prelude::*,
     test_runner::{Config as ProptestConfig, RngSeed},
 };
-use soroban_sdk::{testutils::storage::Instance as _, xdr::ToXdr, Bytes};
+use soroban_sdk::{xdr::ToXdr, Bytes};
 use std::collections::BTreeMap;
 
 const POLICY_CASES: u32 = 64;

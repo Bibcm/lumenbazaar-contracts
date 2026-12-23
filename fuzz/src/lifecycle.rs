@@ -422,6 +422,7 @@ fn execute_lifecycle_sequence(ops: &[LifecycleOp]) {
     let mut sessions: Vec<BytesN<32>> = Vec::new();
     let mut current_admin = admin.clone();
 
+    let mut idempotency_counter = 0u64;
     for op in ops {
         match op {
             LifecycleOp::CreateSession {
