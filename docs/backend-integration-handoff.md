@@ -66,6 +66,10 @@ The public `interface_version()` result is `3`; session lifecycle events retain
 event version `2`, while asset activation, asset lifecycle, asset-cap,
 administrator-rotation, and creation pause/resume events use version `3`.
 
+The additive v3 error codes `36` (`InvalidCursorPage`) and `37`
+(`StaleSessionCursor`) extend the cursor query contract described below;
+every earlier mapping, including codes 23 through 35, is unchanged.
+
 ## Upto Session Functions
 
 | Function | Backend use |

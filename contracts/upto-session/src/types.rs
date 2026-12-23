@@ -217,6 +217,47 @@ pub struct AssetSolvencySnapshot {
     pub status: SolvencyStatus,
 }
 
+/// One active (open) session contributing to an asset's escrow liability.
+///
+/// `escrowed_amount` is exactly the liability contribution of the session, so
+/// summing it over every indexed active session for an asset reproduces the
+/// aggregate value returned by `get_escrow_liability(asset)`.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActiveSessionLiabilityEntry {
+    pub buyer: Address,
+    pub escrowed_amount: i128,
+    pub expires_at_ledger: u32,
+    pub session_id: BytesN<32>,
+}
+
+/// One bounded, deterministic page of the active-session liability cursor.
+///
+/// `next_cursor` is the opaque session ID to pass as the next request's cursor;
+/// `None` means the asset currently has no further active sessions. Replaying
+/// an unchanged cursor returns an identical page because the query is
+/// strictly read-only.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActiveSessionLiabilityPage {
+    pub response_version: u32,
+    pub asset: Address,
+    pub asset_liability: i128,
+    pub entries: Vec<ActiveSessionLiabilityEntry>,
+    pub max_page_size: u32,
+    pub next_cursor: Option<BytesN<32>>,
+}
+
+/// Doubly linked node of an asset's active-session index. Membership is
+/// maintained transactionally with session status, so index membership is
+/// equivalent to `SessionStatus::Open`.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActiveSessionIndexNode {
+    pub prev: Option<BytesN<32>>,
+    pub next: Option<BytesN<32>>,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BatchRecoveryResult {

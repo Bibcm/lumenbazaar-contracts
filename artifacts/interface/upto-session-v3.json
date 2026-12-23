@@ -15,6 +15,7 @@
     "deprecate_asset",
     "extend_session_expiry",
     "extend_ttl",
+    "get_active_session_liability",
     "get_admin",
     "get_admin_rotation",
     "get_admin_rotation_status",

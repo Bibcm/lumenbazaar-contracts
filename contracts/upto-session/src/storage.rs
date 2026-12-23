@@ -906,6 +906,125 @@ pub fn extend_session_ttl(env: &Env, session_id: &BytesN<32>) {
     );
 }
 
+pub fn read_active_session_node(
+    env: &Env,
+    session_id: &BytesN<32>,
+) -> Option<ActiveSessionIndexNode> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ActiveSessionNode(session_id.clone()))
+}
+
+fn write_active_session_node(env: &Env, session_id: &BytesN<32>, node: &ActiveSessionIndexNode) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::ActiveSessionNode(session_id.clone()), node);
+}
+
+fn remove_active_session_node(env: &Env, session_id: &BytesN<32>) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::ActiveSessionNode(session_id.clone()));
+}
+
+pub fn read_active_session_head(env: &Env, asset: &Address) -> Option<BytesN<32>> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ActiveSessionHead(asset.clone()))
+}
+
+pub fn read_active_session_tail(env: &Env, asset: &Address) -> Option<BytesN<32>> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ActiveSessionTail(asset.clone()))
+}
+
+fn write_active_session_endpoint(
+    env: &Env,
+    key: DataKey,
+    session_id: Option<BytesN<32>>,
+) {
+    match session_id {
+        Some(id) => env.storage().persistent().set(&key, &id),
+        None => env.storage().persistent().remove(&key),
+    }
+}
+
+fn write_active_session_head(env: &Env, asset: &Address, session_id: Option<BytesN<32>>) {
+    write_active_session_endpoint(env, DataKey::ActiveSessionHead(asset.clone()), session_id);
+}
+
+fn write_active_session_tail(env: &Env, asset: &Address, session_id: Option<BytesN<32>>) {
+    write_active_session_endpoint(env, DataKey::ActiveSessionTail(asset.clone()), session_id);
+}
+
+/// Appends an open session to its asset's active-session index.
+pub fn link_active_session(env: &Env, session: &Session) {
+    let asset = session.asset.clone();
+    let tail = read_active_session_tail(env, &asset);
+    write_active_session_node(
+        env,
+        &session.id,
+        &ActiveSessionIndexNode {
+            prev: tail.clone(),
+            next: None,
+        },
+    );
+    match tail {
+        Some(previous_tail) => {
+            if let Some(mut previous_node) = read_active_session_node(env, &previous_tail) {
+                previous_node.next = Some(session.id.clone());
+                write_active_session_node(env, &previous_tail, &previous_node);
+            }
+        }
+        None => write_active_session_head(env, &asset, Some(session.id.clone())),
+    }
+    write_active_session_tail(env, &asset, Some(session.id.clone()));
+    extend_active_index_ttl(env, &asset);
+}
+
+/// Removes a session from its asset's active-session index. Missing nodes are
+/// ignored so terminal replays stay idempotent.
+pub fn unlink_active_session(env: &Env, session: &Session) {
+    let asset = session.asset.clone();
+    let Some(node) = read_active_session_node(env, &session.id) else {
+        return;
+    };
+    match node.prev.clone() {
+        Some(previous) => {
+            if let Some(mut previous_node) = read_active_session_node(env, &previous) {
+                previous_node.next = node.next.clone();
+                write_active_session_node(env, &previous, &previous_node);
+            }
+        }
+        None => write_active_session_head(env, &asset, node.next.clone()),
+    }
+    match node.next.clone() {
+        Some(next) => {
+            if let Some(mut next_node) = read_active_session_node(env, &next) {
+                next_node.prev = node.prev.clone();
+                write_active_session_node(env, &next, &next_node);
+            }
+        }
+        None => write_active_session_tail(env, &asset, node.prev.clone()),
+    }
+    remove_active_session_node(env, &session.id);
+    extend_active_index_ttl(env, &asset);
+}
+
+pub fn extend_active_index_ttl(env: &Env, asset: &Address) {
+    for key in [
+        DataKey::ActiveSessionHead(asset.clone()),
+        DataKey::ActiveSessionTail(asset.clone()),
+    ] {
+        if env.storage().persistent().has(&key) {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;

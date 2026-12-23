@@ -833,7 +833,12 @@ export interface Client {
   /**
    * Construct and simulate a set_asset_max_session_amount transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
-  set_asset_max_session_amount: ({asset, max_session_amount}: {asset: string, max_session_amount: i128}, options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>
+  set_asset_max_session_amount: ({asset, max_session_amount}: {asset: string, max_session_amount: i128}, options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>,
+
+  /**
+   * Construct and simulate a get_active_session_liability transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  get_active_session_liability: ({asset, cursor, limit}: {asset: string, cursor: Option<Buffer>, limit: u32}, options?: MethodOptions) => Promise<AssembledTransaction<Result<ActiveSessionLiabilityPage>>>
 
   /**
    * Construct and simulate a set_max_seller_open_sessions transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
