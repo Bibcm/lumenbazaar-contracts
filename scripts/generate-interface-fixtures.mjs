@@ -99,6 +99,15 @@ for (const event of events) {
   if (version?.type !== "u32") {
     throw new Error(`${event.name} is missing its u32 event_version field.`);
   }
+  const hasSessionTopic = event.fields.some(
+    (field) => field.location === "topic_list" && field.name === "session_id",
+  );
+  if (hasSessionTopic) {
+    const sequence = event.fields.find((field) => field.name === "event_sequence");
+    if (sequence?.type !== "u64") {
+      throw new Error(`${event.name} is missing its u64 event_sequence field.`);
+    }
+  }
 }
 if (!methods.includes("interface_version")) {
   throw new Error("Canonical spec is missing interface_version.");

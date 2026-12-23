@@ -154,6 +154,8 @@ pub struct SurplusRecovered {
     pub event_version: u32,
 }
 
+pub const SESSION_LIFECYCLE_EVENT_VERSION: u32 = 3;
+
 #[contractevent]
 pub struct SessionCreated {
     #[topic]
@@ -165,6 +167,7 @@ pub struct SessionCreated {
     pub expires_at_ledger: u32,
     pub resource_hash: BytesN<32>,
     pub event_version: u32,
+    pub event_sequence: u64,
     pub escrowed_amount: i128,
 }
 
@@ -177,6 +180,7 @@ pub struct SessionSettled {
     pub actual_amount: i128,
     pub usage_hash: BytesN<32>,
     pub event_version: u32,
+    pub event_sequence: u64,
     pub refunded_amount: i128,
 }
 
@@ -187,6 +191,7 @@ pub struct SessionCancelled {
     pub buyer: Address,
     pub asset: Address,
     pub event_version: u32,
+    pub event_sequence: u64,
     pub refunded_amount: i128,
 }
 
@@ -198,6 +203,7 @@ pub struct SessionRejected {
     pub buyer: Address,
     pub asset: Address,
     pub event_version: u32,
+    pub event_sequence: u64,
     pub refunded_amount: i128,
 }
 
@@ -211,6 +217,7 @@ pub struct SessionCapReduced {
     pub new_max_amount: i128,
     pub refunded_amount: i128,
     pub event_version: u32,
+    pub event_sequence: u64,
 }
 
 #[contractevent]
@@ -220,6 +227,7 @@ pub struct SessionRecovered {
     pub buyer: Address,
     pub asset: Address,
     pub event_version: u32,
+    pub event_sequence: u64,
     pub refunded_amount: i128,
     pub expired_at_ledger: u32,
     pub recovered_at_ledger: u32,
@@ -234,9 +242,10 @@ pub struct SessionExpiryExtended {
     pub previous_expires_at_ledger: u32,
     pub new_expires_at_ledger: u32,
     pub event_version: u32,
+    pub event_sequence: u64,
 }
 
-pub fn publish_session_created(env: &Env, session: &Session) {
+pub fn publish_session_created(env: &Env, session: &Session, event_sequence: u64) {
     SessionCreated {
         session_id: session.id.clone(),
         buyer: session.buyer.clone(),
@@ -245,7 +254,8 @@ pub fn publish_session_created(env: &Env, session: &Session) {
         max_amount: session.max_amount,
         expires_at_ledger: session.expires_at_ledger,
         resource_hash: session.resource_hash.clone(),
-        event_version: 2,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
         escrowed_amount: session.escrowed_amount,
     }
     .publish(env);
@@ -485,6 +495,7 @@ pub fn publish_session_settled(
     actual_amount: i128,
     refunded_amount: i128,
     usage_hash: &BytesN<32>,
+    event_sequence: u64,
 ) {
     SessionSettled {
         session_id: session_id.clone(),
@@ -492,7 +503,8 @@ pub fn publish_session_settled(
         asset: asset.clone(),
         actual_amount,
         usage_hash: usage_hash.clone(),
-        event_version: 2,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
         refunded_amount,
     }
     .publish(env);
@@ -504,12 +516,14 @@ pub fn publish_session_cancelled(
     buyer: &Address,
     asset: &Address,
     refunded_amount: i128,
+    event_sequence: u64,
 ) {
     SessionCancelled {
         session_id: session_id.clone(),
         buyer: buyer.clone(),
         asset: asset.clone(),
-        event_version: 2,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
         refunded_amount,
     }
     .publish(env);
@@ -522,13 +536,15 @@ pub fn publish_session_rejected(
     buyer: &Address,
     asset: &Address,
     refunded_amount: i128,
+    event_sequence: u64,
 ) {
     SessionRejected {
         session_id: session_id.clone(),
         seller: seller.clone(),
         buyer: buyer.clone(),
         asset: asset.clone(),
-        event_version: 2,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
         refunded_amount,
     }
     .publish(env);
@@ -542,6 +558,7 @@ pub fn publish_session_cap_reduced(
     previous_max_amount: i128,
     new_max_amount: i128,
     refunded_amount: i128,
+    event_sequence: u64,
 ) {
     SessionCapReduced {
         session_id: session_id.clone(),
@@ -550,17 +567,24 @@ pub fn publish_session_cap_reduced(
         previous_max_amount,
         new_max_amount,
         refunded_amount,
-        event_version: 1,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
     }
     .publish(env);
 }
 
-pub fn publish_session_recovered(env: &Env, session: &Session, refunded_amount: i128) {
+pub fn publish_session_recovered(
+    env: &Env,
+    session: &Session,
+    refunded_amount: i128,
+    event_sequence: u64,
+) {
     SessionRecovered {
         session_id: session.id.clone(),
         buyer: session.buyer.clone(),
         asset: session.asset.clone(),
-        event_version: 2,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
         refunded_amount,
         expired_at_ledger: session.expires_at_ledger,
         recovered_at_ledger: env.ledger().sequence(),
@@ -585,6 +609,7 @@ pub fn publish_session_expiry_extended(
     seller: &Address,
     previous_expires_at_ledger: u32,
     new_expires_at_ledger: u32,
+    event_sequence: u64,
 ) {
     SessionExpiryExtended {
         session_id: session_id.clone(),
@@ -592,7 +617,8 @@ pub fn publish_session_expiry_extended(
         seller: seller.clone(),
         previous_expires_at_ledger,
         new_expires_at_ledger,
-        event_version: 2,
+        event_version: SESSION_LIFECYCLE_EVENT_VERSION,
+        event_sequence,
     }
     .publish(env);
 }

@@ -669,6 +669,39 @@ pub fn take_next_session_sequence(env: &Env) -> Result<u64, ContractError> {
     Ok(sequence)
 }
 
+/// Returns the last lifecycle event sequence emitted for `session_id`, or `0`
+/// if no sequenced lifecycle event has been emitted yet.
+///
+/// For any session created on this layout, the first lifecycle event
+/// (`SessionCreated`) advances the counter from `0` to `1`, and every
+/// subsequent mutating lifecycle transition advances it by `1`.
+pub fn read_session_event_sequence(env: &Env, session_id: &BytesN<32>) -> u64 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::SessionEventSequence(session_id.clone()))
+        .unwrap_or(0)
+}
+
+/// Atomically advances and returns the next 1-based monotonic lifecycle event
+/// sequence for `session_id`.
+///
+/// Fails closed with `ContractError::CounterOverflow` if the counter has
+/// reached `u64::MAX`, without modifying storage.
+pub fn take_next_session_event_sequence(
+    env: &Env,
+    session_id: &BytesN<32>,
+) -> Result<u64, ContractError> {
+    let key = DataKey::SessionEventSequence(session_id.clone());
+    let next = read_session_event_sequence(env, session_id)
+        .checked_add(1)
+        .ok_or(ContractError::CounterOverflow)?;
+    env.storage().persistent().set(&key, &next);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, DEFAULT_TTL_THRESHOLD, TTL_EXTENSION_AMOUNT);
+    Ok(next)
+}
+
 pub fn write_idempotency_key(
     env: &Env,
     buyer: &Address,
@@ -759,6 +792,14 @@ pub fn read_session_index(env: &Env, sequence: u64) -> Option<BytesN<32>> {
 
 pub fn extend_session_and_liability_ttl(env: &Env, session: &Session) {
     extend_session_ttl(env, &session.id);
+    let event_sequence_key = DataKey::SessionEventSequence(session.id.clone());
+    if env.storage().persistent().has(&event_sequence_key) {
+        env.storage().persistent().extend_ttl(
+            &event_sequence_key,
+            DEFAULT_TTL_THRESHOLD,
+            TTL_EXTENSION_AMOUNT,
+        );
+    }
     let liability_key = DataKey::Liability(session.asset.clone());
     if env.storage().persistent().has(&liability_key) {
         env.storage().persistent().extend_ttl(
@@ -986,6 +1027,48 @@ mod tests {
 
             assert!(has_session(&env, &session.id));
             assert_eq!(read_session(&env, &session.id), Some(session));
+        });
+    }
+
+    #[test]
+    fn session_event_sequence_starts_at_one_and_is_isolated_per_session() {
+        let env = Env::default();
+        let contract_id = env.register(crate::UptoSessionContract, ());
+
+        env.as_contract(&contract_id, || {
+            let session_a = BytesN::from_array(&env, &[0xaa; 32]);
+            let session_b = BytesN::from_array(&env, &[0xbb; 32]);
+
+            assert_eq!(read_session_event_sequence(&env, &session_a), 0);
+            assert_eq!(read_session_event_sequence(&env, &session_b), 0);
+
+            assert_eq!(take_next_session_event_sequence(&env, &session_a), Ok(1));
+            assert_eq!(take_next_session_event_sequence(&env, &session_a), Ok(2));
+            assert_eq!(take_next_session_event_sequence(&env, &session_b), Ok(1));
+            assert_eq!(take_next_session_event_sequence(&env, &session_a), Ok(3));
+
+            assert_eq!(read_session_event_sequence(&env, &session_a), 3);
+            assert_eq!(read_session_event_sequence(&env, &session_b), 1);
+        });
+    }
+
+    #[test]
+    fn session_event_sequence_overflow_fails_closed() {
+        let env = Env::default();
+        let contract_id = env.register(crate::UptoSessionContract, ());
+
+        env.as_contract(&contract_id, || {
+            let session_id = BytesN::from_array(&env, &[0xcc; 32]);
+            env.storage().persistent().set(
+                &DataKey::SessionEventSequence(session_id.clone()),
+                &u64::MAX,
+            );
+
+            assert_eq!(
+                take_next_session_event_sequence(&env, &session_id),
+                Err(ContractError::CounterOverflow)
+            );
+            assert_eq!(read_session_event_sequence(&env, &session_id), u64::MAX);
         });
     }
 }

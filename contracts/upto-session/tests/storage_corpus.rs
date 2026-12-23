@@ -108,6 +108,12 @@ const ALL_KEY_VARIANTS: &[&str] = &[
     "BuyerExposureCeiling",
     "BuyerExposure",
     "Idempotency",
+    "InitConfigDigest",
+    "SessionStateCount",
+    "BuyerTotalSessions",
+    "SellerSessionStateCount",
+    "CommitmentIndex",
+    "SessionEventSequence",
 ];
 
 fn interface_dir() -> PathBuf {
@@ -615,6 +621,58 @@ fn generate_corpus() -> Value {
             &DataKey::Idempotency(buyer.clone(), idempotency_key.clone()),
             &session_id_open.clone(),
         ),
+        round_trip_entry(
+            &env,
+            &contract,
+            "instance-init-config-digest",
+            "BytesN<32>",
+            &DataKey::InitConfigDigest,
+            &BytesN::from_array(&env, &[0x77u8; 32]),
+        ),
+        round_trip_entry(
+            &env,
+            &contract,
+            "instance-session-state-count-open",
+            "u64",
+            &DataKey::SessionStateCount(SessionStatus::Open),
+            &4u64,
+        ),
+        round_trip_entry(
+            &env,
+            &contract,
+            "persistent-buyer-total-sessions",
+            "u32",
+            &DataKey::BuyerTotalSessions(buyer.clone()),
+            &7u32,
+        ),
+        round_trip_entry(
+            &env,
+            &contract,
+            "persistent-seller-session-state-count-settled",
+            "u64",
+            &DataKey::SellerSessionStateCount(seller.clone(), SessionStatus::Settled),
+            &2u64,
+        ),
+        round_trip_entry(
+            &env,
+            &contract,
+            "persistent-commitment-index",
+            "Vec<BytesN<32>>",
+            &DataKey::CommitmentIndex(BytesN::from_array(&env, &[0x88u8; 32])),
+            &{
+                let mut sessions = Vec::new(&env);
+                sessions.push_back(session_id_open.clone());
+                sessions
+            },
+        ),
+        round_trip_entry(
+            &env,
+            &contract,
+            "persistent-session-event-sequence",
+            "u64",
+            &DataKey::SessionEventSequence(session_id_open.clone()),
+            &2u64,
+        ),
     ];
 
     // Sort by vector name so JSON output is strictly deterministic.
@@ -734,6 +792,9 @@ fn storage_corpus_decodes_committed_xdr_vectors() {
             }
             "Session" => scval_xdr_hex(&env, &decode_xdr_hex::<Session>(&env, value_hex)),
             "BytesN<32>" => scval_xdr_hex(&env, &decode_xdr_hex::<BytesN<32>>(&env, value_hex)),
+            "Vec<BytesN<32>>" => {
+                scval_xdr_hex(&env, &decode_xdr_hex::<Vec<BytesN<32>>>(&env, value_hex))
+            }
             other => panic!("unhandled valueType {other} in committed storage corpus"),
         };
         assert_eq!(

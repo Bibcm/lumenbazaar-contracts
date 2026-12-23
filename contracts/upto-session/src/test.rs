@@ -1883,7 +1883,8 @@ fn create_session_emits_stable_event() {
             max_amount: 500,
             expires_at_ledger: 25,
             resource_hash,
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 1,
             escrowed_amount: 500,
         }
         .to_xdr(&env, &contract_id)]
@@ -3447,7 +3448,8 @@ fn expiry_recovery_emits_versioned_receipt() {
             session_id,
             buyer,
             asset,
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 500,
             expired_at_ledger: 50,
             recovered_at_ledger: 50,
@@ -3609,7 +3611,8 @@ fn settle_emits_stable_event() {
             asset,
             actual_amount: 125,
             usage_hash,
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 375,
         }
         .to_xdr(&env, &contract_id)]
@@ -3817,7 +3820,8 @@ fn cancel_emits_stable_event() {
             session_id: session_id.clone(),
             buyer: buyer.clone(),
             asset: asset.clone(),
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 500,
         }
         .to_xdr(&env, &contract_id)]
@@ -3863,7 +3867,8 @@ fn reject_allows_seller_rejection_and_refunds_buyer_only() {
             seller: seller.clone(),
             buyer: buyer.clone(),
             asset: asset.clone(),
-            event_version: 2,
+            event_version: 3,
+            event_sequence: 2,
             refunded_amount: 500,
         }
         .to_xdr(&env, &contract_id)]
@@ -5704,6 +5709,28 @@ fn assert_indexable_event(
         "event data must expose event_version for indexers"
     );
 
+    if expect_session_topic {
+        let sequence = data.iter().find_map(|entry| {
+            let symbol = match &entry.key {
+                ScVal::Symbol(symbol) => symbol,
+                _ => return None,
+            };
+            let value = match &entry.val {
+                ScVal::U64(value) => value,
+                _ => return None,
+            };
+            if std::str::from_utf8(&symbol.0[..]) == Ok("event_sequence") {
+                Some(*value)
+            } else {
+                None
+            }
+        });
+        assert!(
+            sequence.is_some_and(|value| value >= 1),
+            "session lifecycle event data must expose a 1-based u64 event_sequence"
+        );
+    }
+
     topic
 }
 
@@ -5739,27 +5766,40 @@ fn lifecycle_events_expose_indexable_topics_and_versions() {
     // Session lifecycle events share one event version and expose the session id as
     // their indexed topic, so an indexer can group every state change by session.
     env.as_contract(&contract_id, || {
-        events::publish_session_created(&env, &session);
+        events::publish_session_created(&env, &session, 1);
     });
-    let created_topic = assert_indexable_event(&env, &contract_id, "session_created", true, 2);
+    let created_topic = assert_indexable_event(&env, &contract_id, "session_created", true, 3);
 
     env.as_contract(&contract_id, || {
-        events::publish_session_settled(&env, &session_id, &seller, &asset, 90, 10, &usage_hash);
+        events::publish_session_settled(&env, &session_id, &seller, &asset, 90, 10, &usage_hash, 2);
     });
-    let settled_topic = assert_indexable_event(&env, &contract_id, "session_settled", true, 2);
+    let settled_topic = assert_indexable_event(&env, &contract_id, "session_settled", true, 3);
     assert_eq!(created_topic, settled_topic);
 
     env.as_contract(&contract_id, || {
-        events::publish_session_cancelled(&env, &session_id, &buyer, &asset, 100);
+        events::publish_session_cancelled(&env, &session_id, &buyer, &asset, 100, 3);
     });
-    let cancelled_topic = assert_indexable_event(&env, &contract_id, "session_cancelled", true, 2);
+    let cancelled_topic = assert_indexable_event(&env, &contract_id, "session_cancelled", true, 3);
     assert_eq!(created_topic, cancelled_topic);
 
     env.as_contract(&contract_id, || {
-        events::publish_session_recovered(&env, &session, 100);
+        events::publish_session_recovered(&env, &session, 100, 4);
     });
-    let recovered_topic = assert_indexable_event(&env, &contract_id, "session_recovered", true, 2);
+    let recovered_topic = assert_indexable_event(&env, &contract_id, "session_recovered", true, 3);
     assert_eq!(created_topic, recovered_topic);
+
+    env.as_contract(&contract_id, || {
+        events::publish_session_rejected(&env, &session_id, &seller, &buyer, &asset, 100, 5);
+    });
+    let rejected_topic = assert_indexable_event(&env, &contract_id, "session_rejected", true, 3);
+    assert_eq!(created_topic, rejected_topic);
+
+    env.as_contract(&contract_id, || {
+        events::publish_session_expiry_extended(&env, &session_id, &buyer, &seller, 42, 84, 6);
+    });
+    let extended_topic =
+        assert_indexable_event(&env, &contract_id, "session_expiry_extended", true, 3);
+    assert_eq!(created_topic, extended_topic);
 
     // Administrative and asset events keep one address topic and use version 3.
     env.as_contract(&contract_id, || {
@@ -5846,9 +5886,9 @@ fn lifecycle_events_expose_indexable_topics_and_versions() {
     );
 
     env.as_contract(&contract_id, || {
-        events::publish_session_cap_reduced(&env, &session_id, &buyer, &asset, 100, 80, 20);
+        events::publish_session_cap_reduced(&env, &session_id, &buyer, &asset, 100, 80, 20, 7);
     });
-    assert_indexable_event(&env, &contract_id, "session_cap_reduced", true, 1);
+    assert_indexable_event(&env, &contract_id, "session_cap_reduced", true, 3);
 
     env.as_contract(&contract_id, || {
         events::publish_creation_paused(&env, &admin)

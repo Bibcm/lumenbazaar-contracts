@@ -1033,7 +1033,7 @@ export function generateBindingApiReference({
   lines.push("## Events Reference");
   lines.push("");
   lines.push(
-    "Every event publishes one prefix topic (`Symbol`) and one bounded 32-byte indexed topic (`session_id` or `Address`), plus a data map containing `event_version: u32`. See [Indexed Event Topics](../../docs/backend-integration-handoff.md#indexed-event-topics).",
+    "Every event publishes one prefix topic (`Symbol`) and one bounded 32-byte indexed topic (`session_id` or `Address`), plus a data map containing `event_version: u32`. All session lifecycle events also include a 1-based monotonic per-session `event_sequence: u64` (`event_version: 3`). See [Indexed Event Topics](../../docs/backend-integration-handoff.md#indexed-event-topics).",
   );
   lines.push("");
   lines.push("| Event | Prefix Topic | Indexed Topic | Data Fields | Compatibility |");
@@ -1041,14 +1041,16 @@ export function generateBindingApiReference({
   for (const ev of v3Events) {
     const prefix = ev.prefixTopics.map((t) => `\`${t}\``).join(", ");
     const topicFields = ev.fields
-      .filter((f) => f.location === "topic")
+      .filter((f) => f.location === "topic_list" || f.location === "topic")
       .map((f) => `\`${f.name}: ${formatSpecType(f.type)}\``)
       .join("<br>");
     const dataFields = ev.fields
       .filter((f) => f.location === "data")
       .map((f) => `\`${f.name}: ${formatSpecType(f.type)}\``)
       .join("<br>");
-    const compat = v2EventSet.has(ev.name) ? "v2 + v3 (`event_version: 2`)" : "v3 addition (`event_version: 1` or `3`)";
+    const compat = v2EventSet.has(ev.name)
+      ? "v2 (`event_version: 2`) -> v3 (`event_version: 3`, `event_sequence`)"
+      : "v3 addition (`event_version: 1` or `3`)";
     lines.push(`| \`${ev.name}\` | ${prefix} | ${topicFields} | ${dataFields} | ${compat} |`);
   }
 
