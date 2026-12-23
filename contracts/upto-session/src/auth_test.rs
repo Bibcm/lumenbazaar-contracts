@@ -1234,6 +1234,106 @@ fn extend_ttl_is_permissionless() {
 }
 
 #[test]
+fn buyer_cancellation_capability_is_permissionless() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[33; 32]);
+    let policies = soroban_sdk::vec![
+        &env,
+        AssetPolicy {
+            asset: asset.clone(),
+            max_session_amount: i128::MAX,
+            min_session_amount: 1,
+            max_asset_exposure: i128::MAX,
+            max_buyer_exposure: i128::MAX,
+        },
+    ];
+    client
+        .mock_auths(&[MockAuth {
+            address: &buyer,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "initialize",
+                args: (buyer.clone(), policies.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .initialize(&buyer, &policies);
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &BytesN::from_array(&env, &[34; 32]),
+    );
+
+    // Read-only capability query: no authorization required, no state change.
+    let before = env.events().all().events().len();
+    let cap = client.get_buyer_cancellation_capability(&session_id);
+    assert!(cap.eligible);
+    assert_eq!(cap.refundable_amount, 500);
+    assert_eq!(env.events().all().events().len(), before);
+    assert_eq!(env.auths().len(), 0);
+}
+
+#[test]
+fn seller_settlement_capability_is_permissionless() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let resource_hash = BytesN::from_array(&env, &[35; 32]);
+    let policies = soroban_sdk::vec![
+        &env,
+        AssetPolicy {
+            asset: asset.clone(),
+            max_session_amount: i128::MAX,
+            min_session_amount: 1,
+            max_asset_exposure: i128::MAX,
+            max_buyer_exposure: i128::MAX,
+        },
+    ];
+    client
+        .mock_auths(&[MockAuth {
+            address: &buyer,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "initialize",
+                args: (buyer.clone(), policies.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .initialize(&buyer, &policies);
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &resource_hash,
+        &BytesN::from_array(&env, &[36; 32]),
+    );
+
+    // Read-only capability query: no authorization required, no state change.
+    let before = env.events().all().events().len();
+    let cap = client.get_seller_settlement_capability(&session_id, &500);
+    assert!(cap.eligible);
+    assert_eq!(cap.seller_payout, 500);
+    assert_eq!(env.events().all().events().len(), before);
+    assert_eq!(env.auths().len(), 0);
+}
+
+#[test]
 fn mismatched_expected_trees_are_not_normalized_away() {
     let h = Harness::initialized();
     let key = BytesN::from_array(&h.env, &[202; 32]);
