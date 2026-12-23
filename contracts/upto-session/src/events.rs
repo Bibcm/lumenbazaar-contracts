@@ -1,3 +1,6 @@
+//! Versioned contract events. Read-only queries such as
+//! `get_active_session_liability` intentionally publish no events so their
+//! results are replayable and deterministic.
 use crate::Session;
 use soroban_sdk::{contractevent, Address, BytesN, Env};
 

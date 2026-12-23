@@ -16,6 +16,24 @@ enumerating sessions. It returns the stored aggregate maintained by checked
 arithmetic. The token balance remains a separate token-contract query so
 integrators can reconcile custody against accounting.
 
+`get_active_session_liability(asset, cursor, limit)` exposes the session-level
+composition of that aggregate. The contract keeps a per-asset active-session
+index, updated transactionally with creation and every terminal transition,
+so index membership is exactly session openness. The query returns entries in
+creation order with each session's `escrowed_amount`, bounded by an explicit
+page size, and a session-ID bookmark as `next_cursor`. It performs no storage
+writes, requires no authorization, and emits no events. Paginating one asset to
+exhaustion therefore satisfies the additional invariant
+
+```text
+sum(page entries' escrowed_amount while next_cursor is present)
+  = liability[a]
+```
+
+for the snapshot observed by the reader. A bookmark that finalized between
+pages returns `StaleSessionCursor` without mutating state, and restarting
+from a null cursor reflects only the sessions that remain open.
+
 Creation, liability accounting, session storage, and event publication execute
 in one Soroban transaction. A failed authorization, insufficient token balance,
 arithmetic error, or under-collateralization check rolls the complete invocation

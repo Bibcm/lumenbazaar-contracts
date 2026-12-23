@@ -1500,6 +1500,53 @@
   {
     "function_v0": {
       "doc": "",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "cursor",
+          "type": {
+            "option": {
+              "value_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "name": "get_active_session_liability",
+      "outputs": [
+        {
+          "result": {
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            },
+            "ok_type": {
+              "udt": {
+                "name": "ActiveSessionLiabilityPage"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
       "inputs": [],
       "name": "get_admin",
       "outputs": [
@@ -3746,6 +3793,94 @@
       "doc": "",
       "lib": "",
       "name": "ContractError"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "buyer",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "escrowed_amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "expires_at_ledger",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "session_id",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "lib": "",
+      "name": "ActiveSessionLiabilityEntry"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "fields": [
+        {
+          "doc": "",
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "asset_liability",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "entries",
+          "type": {
+            "vec": {
+              "element_type": {
+                "udt": {
+                  "name": "ActiveSessionLiabilityEntry"
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "max_page_size",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "next_cursor",
+          "type": {
+            "option": {
+              "value_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "response_version",
+          "type": "u32"
+        }
+      ],
+      "lib": "",
+      "name": "ActiveSessionLiabilityPage"
     }
   },
   {

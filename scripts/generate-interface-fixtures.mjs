@@ -112,6 +112,9 @@ for (const event of events) {
 if (!methods.includes("interface_version")) {
   throw new Error("Canonical spec is missing interface_version.");
 }
+if (!methods.includes("get_active_session_liability")) {
+  throw new Error("Canonical spec is missing the active-session liability cursor query.");
+}
 
 const fixture = {
   contractVersion: "0.3.0",
