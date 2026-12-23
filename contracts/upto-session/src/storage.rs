@@ -1,10 +1,11 @@
 use crate::{
     ids, AdminRotation, AssetStatus, CapIncreaseProposal, CommitmentKind, ContractError,
-    OperationalState, Session, SessionStateCounts, SessionStatus,
+    EvidenceRetentionPolicy, OperationalState, Session, SessionStateCounts, SessionStatus,
+    UsageReceiptRecord, UsageReceiptSchemaEntry, UsageReceiptSizePolicy,
 };
 use soroban_sdk::{contracttype, Address, BytesN, Env, Vec};
 
-pub const STORAGE_LAYOUT_VERSION: u32 = 3;
+pub const STORAGE_LAYOUT_VERSION: u32 = 4;
 // Every `extend_ttl` in this contract uses these two values: an entry whose remaining TTL is at or
 // below `DEFAULT_TTL_THRESHOLD` ledgers is extended to `TTL_EXTENSION_AMOUNT` ledgers. Key
 // lifetimes, extension responsibility, and missing-state behavior are specified in
@@ -70,6 +71,16 @@ pub enum DataKey {
     Idempotency(Address, BytesN<32>),
     // Persistent bounded list keyed by a versioned, domain-separated digest.
     CommitmentIndex(BytesN<32>),
+    // Instance. Admin-configured cap on usage receipt payload size in bytes.
+    UsageReceiptSizePolicy,
+    // Instance. Bounded registry of usage receipt schema versions.
+    UsageReceiptSchemaRegistry,
+    // Instance. Admin-configured retention window for cancellation evidence.
+    CancellationRetentionPolicy,
+    // Instance. Admin-configured retention window for settlement evidence.
+    SettlementRetentionPolicy,
+    // Persistent, one per settled session that carried an inline receipt.
+    UsageReceiptRecord(BytesN<32>),
 }
 
 pub const MAX_COMMITMENT_INDEX_SESSIONS: u32 = 8;
@@ -849,6 +860,72 @@ pub fn extend_session_ttl(env: &Env, session_id: &BytesN<32>) {
         DEFAULT_TTL_THRESHOLD,
         TTL_EXTENSION_AMOUNT,
     );
+}
+
+pub fn write_usage_receipt_size_policy(env: &Env, policy: &UsageReceiptSizePolicy) {
+    env.storage()
+        .instance()
+        .set(&DataKey::UsageReceiptSizePolicy, policy);
+}
+
+pub fn read_usage_receipt_size_policy(env: &Env) -> Option<UsageReceiptSizePolicy> {
+    env.storage()
+        .instance()
+        .get(&DataKey::UsageReceiptSizePolicy)
+}
+
+pub fn write_usage_receipt_schema_registry(env: &Env, registry: &Vec<UsageReceiptSchemaEntry>) {
+    env.storage()
+        .instance()
+        .set(&DataKey::UsageReceiptSchemaRegistry, registry);
+}
+
+pub fn read_usage_receipt_schema_registry(env: &Env) -> Option<Vec<UsageReceiptSchemaEntry>> {
+    env.storage()
+        .instance()
+        .get(&DataKey::UsageReceiptSchemaRegistry)
+}
+
+pub fn write_cancellation_retention_policy(env: &Env, policy: &EvidenceRetentionPolicy) {
+    env.storage()
+        .instance()
+        .set(&DataKey::CancellationRetentionPolicy, policy);
+}
+
+pub fn read_cancellation_retention_policy(env: &Env) -> Option<EvidenceRetentionPolicy> {
+    env.storage()
+        .instance()
+        .get(&DataKey::CancellationRetentionPolicy)
+}
+
+pub fn write_settlement_retention_policy(env: &Env, policy: &EvidenceRetentionPolicy) {
+    env.storage()
+        .instance()
+        .set(&DataKey::SettlementRetentionPolicy, policy);
+}
+
+pub fn read_settlement_retention_policy(env: &Env) -> Option<EvidenceRetentionPolicy> {
+    env.storage()
+        .instance()
+        .get(&DataKey::SettlementRetentionPolicy)
+}
+
+pub fn write_usage_receipt_record(env: &Env, session_id: &BytesN<32>, record: &UsageReceiptRecord) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::UsageReceiptRecord(session_id.clone()), record);
+}
+
+pub fn read_usage_receipt_record(env: &Env, session_id: &BytesN<32>) -> Option<UsageReceiptRecord> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::UsageReceiptRecord(session_id.clone()))
+}
+
+pub fn remove_usage_receipt_record(env: &Env, session_id: &BytesN<32>) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::UsageReceiptRecord(session_id.clone()));
 }
 
 #[cfg(test)]

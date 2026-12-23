@@ -1,4 +1,4 @@
-use crate::Session;
+use crate::{Session, UsageReceiptSchemaStatus};
 use soroban_sdk::{contractevent, Address, BytesN, Env};
 
 #[contractevent]
@@ -233,6 +233,52 @@ pub struct SessionExpiryExtended {
     pub seller: Address,
     pub previous_expires_at_ledger: u32,
     pub new_expires_at_ledger: u32,
+    pub event_version: u32,
+}
+
+#[contractevent]
+pub struct UsageReceiptSizeUpdated {
+    #[topic]
+    pub admin: Address,
+    pub previous_max_size_bytes: u32,
+    pub new_max_size_bytes: u32,
+    pub event_version: u32,
+}
+
+#[contractevent]
+pub struct UsageReceiptSchemaRegistered {
+    #[topic]
+    pub schema_version: u32,
+    pub status: UsageReceiptSchemaStatus,
+    pub admin: Address,
+    pub event_version: u32,
+}
+
+#[contractevent]
+pub struct CancellationRetentionPolicyUpdated {
+    #[topic]
+    pub admin: Address,
+    pub previous_retention_ledgers: u32,
+    pub new_retention_ledgers: u32,
+    pub event_version: u32,
+}
+
+#[contractevent]
+pub struct SettlementRetentionPolicyUpdated {
+    #[topic]
+    pub admin: Address,
+    pub previous_retention_ledgers: u32,
+    pub new_retention_ledgers: u32,
+    pub event_version: u32,
+}
+
+#[contractevent]
+pub struct UsageReceiptRecorded {
+    #[topic]
+    pub session_id: BytesN<32>,
+    pub schema_version: u32,
+    pub size_bytes: u32,
+    pub receipt_digest: BytesN<32>,
     pub event_version: u32,
 }
 
@@ -593,6 +639,83 @@ pub fn publish_session_expiry_extended(
         previous_expires_at_ledger,
         new_expires_at_ledger,
         event_version: 2,
+    }
+    .publish(env);
+}
+
+pub fn publish_usage_receipt_size_updated(
+    env: &Env,
+    admin: &Address,
+    previous_max_size_bytes: u32,
+    new_max_size_bytes: u32,
+) {
+    UsageReceiptSizeUpdated {
+        admin: admin.clone(),
+        previous_max_size_bytes,
+        new_max_size_bytes,
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_usage_receipt_schema_registered(
+    env: &Env,
+    schema_version: u32,
+    status: UsageReceiptSchemaStatus,
+    admin: &Address,
+) {
+    UsageReceiptSchemaRegistered {
+        schema_version,
+        status,
+        admin: admin.clone(),
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_cancellation_retention_policy_updated(
+    env: &Env,
+    admin: &Address,
+    previous_retention_ledgers: u32,
+    new_retention_ledgers: u32,
+) {
+    CancellationRetentionPolicyUpdated {
+        admin: admin.clone(),
+        previous_retention_ledgers,
+        new_retention_ledgers,
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_settlement_retention_policy_updated(
+    env: &Env,
+    admin: &Address,
+    previous_retention_ledgers: u32,
+    new_retention_ledgers: u32,
+) {
+    SettlementRetentionPolicyUpdated {
+        admin: admin.clone(),
+        previous_retention_ledgers,
+        new_retention_ledgers,
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_usage_receipt_recorded(
+    env: &Env,
+    session_id: &BytesN<32>,
+    schema_version: u32,
+    size_bytes: u32,
+    receipt_digest: &BytesN<32>,
+) {
+    UsageReceiptRecorded {
+        session_id: session_id.clone(),
+        schema_version,
+        size_bytes,
+        receipt_digest: receipt_digest.clone(),
+        event_version: 1,
     }
     .publish(env);
 }

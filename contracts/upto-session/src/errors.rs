@@ -68,6 +68,12 @@ pub enum ContractError {
     CounterUnderflow = 62,
     CommitmentIndexFull = 63,
     InvalidStateTransition = 64,
+    UsageReceiptTooLarge = 65,
+    InvalidUsageReceipt = 66,
+    UsageReceiptSchemaNotSupported = 67,
+    EvidenceRetentionExpired = 68,
+    InvalidRetentionPolicy = 69,
+    UsageReceiptNotFound = 70,
 }
 
 #[cfg(test)]
@@ -140,5 +146,11 @@ mod tests {
         assert_eq!(ContractError::CounterUnderflow as u32, 62);
         assert_eq!(ContractError::CommitmentIndexFull as u32, 63);
         assert_eq!(ContractError::InvalidStateTransition as u32, 64);
+        assert_eq!(ContractError::UsageReceiptTooLarge as u32, 65);
+        assert_eq!(ContractError::InvalidUsageReceipt as u32, 66);
+        assert_eq!(ContractError::UsageReceiptSchemaNotSupported as u32, 67);
+        assert_eq!(ContractError::EvidenceRetentionExpired as u32, 68);
+        assert_eq!(ContractError::InvalidRetentionPolicy as u32, 69);
+        assert_eq!(ContractError::UsageReceiptNotFound as u32, 70);
     }
 }

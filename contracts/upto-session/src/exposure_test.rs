@@ -117,10 +117,6 @@ fn try_open(
     salt: u8,
 ) -> Result<BytesN<32>, ContractError> {
     let tag = hash(&f.env, salt);
-    match f
-        .client
-        .try_create_session(buyer, &f.seller, asset, &amount, &50, &tag, &tag)
-    {
     match f.client.try_create_session(
         buyer,
         &f.seller,

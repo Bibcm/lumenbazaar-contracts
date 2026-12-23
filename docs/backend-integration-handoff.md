@@ -455,3 +455,39 @@ the emitted event's `reason_commitment`.
 - Treat duplicate settlement attempts as idempotent by fetching `get_session` after `SessionAlreadySettled`.
 - At or after expiry, call `recover_expired`; it requires no caller signature and can refund only the stored buyer.
 - Batch recovery has partial semantics for invalid session IDs and returns one ordered result per input. Repeated IDs are marked `Duplicate` and cannot double-refund. A trapped token invocation aborts the transaction atomically.
+
+## Usage Receipt Size and Schema Registry
+
+`set_max_usage_receipt_size` caps the inline receipt accepted by
+`settle_with_usage_receipt` / `settle_with_receipt`. The default is 4,096 bytes,
+the minimum is 1 byte, and the absolute ceiling is 65,536 bytes. Oversized or
+empty receipts fail before any escrow or ledger mutation. The legacy `settle`
+path has no inline payload and remains valid, but it still requires schema
+version 1 to be `Supported` in the registry.
+
+`register_usage_receipt_schema_version` is admin-only and maintains a bounded
+registry (maximum 16 entries). Versions start as `Supported` when registered and
+may be moved to `Deprecated` or `Retired`. Settlement with a non-`Supported`
+schema version fails closed. `get_usage_receipt_schema_versions` returns only
+supported versions.
+
+Inline receipts are stored as a `UsageReceiptRecord` keyed by session ID with the
+schema version, byte size, and a domain-separated SHA-256 digest. The digest
+binds the interface version, current network ID, contract address, session ID,
+usage hash, schema version, and raw receipt bytes, so a receipt produced for a
+different contract or network cannot produce the same on-chain evidence digest.
+
+## Evidence Retention Policies
+
+Admins configure `get_cancellation_evidence_retention_policy` and
+`get_settlement_evidence_retention_policy` independently. The default is
+100,000 ledgers; the allowed range is 1 through
+`MAX_SESSION_DURATION_LEDGERS` (518,400). `0` and values above the ceiling are
+rejected before state changes.
+
+`get_cancellation_evidence` requires a `Cancelled` session and
+`get_settlement_evidence` requires a `Settled` session with a usage hash. Both
+return `EvidenceRetentionExpired` once the current ledger reaches
+`finalized_ledger + retention_ledgers`; the underlying session record remains
+intact and readable through `get_session`. Evidence digests use the existing
+terminal evidence domain and therefore also bind the contract and network.

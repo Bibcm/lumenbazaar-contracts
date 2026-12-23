@@ -41,7 +41,7 @@ use super::*;
 use core::sync::atomic::{AtomicU64, Ordering};
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
-    token, Address, BytesN, Env, Event, IntoVal,
+    token, Address, Bytes, BytesN, Env, Event, IntoVal,
 };
 use test_token::{
     adversarial::{AdversarialBehavior, AdversarialTokenContract, AdversarialTokenContractClient},
@@ -6105,5 +6105,323 @@ fn max_session_duration_policy_client_methods_and_near_limit_ledgers() {
             &next_idempotency_key(&env),
         ),
         Err(Ok(ContractError::SessionDurationTooLong))
+    );
+}
+
+#[test]
+fn usage_receipt_size_policy_is_bounded_and_admin_only() {
+    let env = Env::default();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let attacker = Address::generate(&env);
+    let asset = create_test_asset(&env, &admin, 1_000);
+    let policies = soroban_sdk::vec![&env, asset_policy(&asset, 10_000)];
+    client
+        .mock_auths(&[MockAuth {
+            address: &admin,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "initialize",
+                args: (admin.clone(), policies.clone()).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .initialize(&admin, &policies);
+
+    assert_eq!(
+        client.get_max_usage_receipt_size(),
+        validation::DEFAULT_USAGE_RECEIPT_SIZE_BYTES
+    );
+
+    client.set_max_usage_receipt_size(&1_024);
+    assert_eq!(client.get_max_usage_receipt_size(), 1_024);
+    assert_eq!(client.get_usage_receipt_size_policy().max_size_bytes, 1_024);
+
+    assert_eq!(
+        client.try_set_max_usage_receipt_size(&0),
+        Err(Ok(ContractError::InvalidRetentionPolicy))
+    );
+    assert_eq!(
+        client.try_set_max_usage_receipt_size(&(validation::MAX_USAGE_RECEIPT_SIZE_BYTES + 1)),
+        Err(Ok(ContractError::InvalidRetentionPolicy))
+    );
+
+    client.set_max_usage_receipt_size(&(validation::MAX_USAGE_RECEIPT_SIZE_BYTES));
+    assert_eq!(
+        client.get_max_usage_receipt_size(),
+        validation::MAX_USAGE_RECEIPT_SIZE_BYTES
+    );
+
+    let unauthorized = client
+        .mock_auths(&[MockAuth {
+            address: &attacker,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "set_max_usage_receipt_size",
+                args: (1024_u32,).into_val(&env),
+                sub_invokes: &[],
+            },
+        }])
+        .try_set_max_usage_receipt_size(&1024);
+    assert!(unauthorized.is_err());
+    assert_eq!(
+        client.get_max_usage_receipt_size(),
+        validation::MAX_USAGE_RECEIPT_SIZE_BYTES
+    );
+}
+
+#[test]
+fn settle_with_usage_receipt_enforces_size_limit_and_records_evidence() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    let token_client = token::Client::new(&env, &asset);
+    initialize_for_asset(&env, &client, &buyer, &asset);
+    client.set_max_usage_receipt_size(&16);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &500,
+        &50,
+        &BytesN::from_array(&env, &[71; 32]),
+        &next_idempotency_key(&env),
+    );
+    let usage_hash = BytesN::from_array(&env, &[72; 32]);
+    let oversized = Bytes::from_slice(&env, &[9u8; 17]);
+    let fits = Bytes::from_slice(&env, &[9u8; 16]);
+
+    assert_eq!(
+        client.try_settle_with_usage_receipt(&session_id, &125, &usage_hash, &1, &oversized),
+        Err(Ok(ContractError::UsageReceiptTooLarge))
+    );
+    let session_after_rejected = client.get_session(&session_id);
+    assert_eq!(session_after_rejected.status, SessionStatus::Open);
+    assert_eq!(session_after_rejected.usage_hash, None);
+    assert_eq!(token_client.balance(&buyer), 500);
+    assert_eq!(token_client.balance(&contract_id), 500);
+
+    client.settle_with_usage_receipt(&session_id, &125, &usage_hash, &1, &fits);
+    let evidence = client.get_usage_receipt_evidence(&session_id);
+    assert_eq!(evidence.session_id, session_id);
+    assert_eq!(evidence.schema_version, 1);
+    assert_eq!(evidence.size_bytes, 16);
+    assert_eq!(evidence.usage_hash, usage_hash);
+    assert_eq!(evidence.finalized_ledger, env.ledger().sequence());
+
+    let session = client.get_session(&session_id);
+    assert_eq!(session.status, SessionStatus::Settled);
+    assert_eq!(session.settled_amount, 125);
+    assert_eq!(token_client.balance(&buyer), 375);
+    assert_eq!(token_client.balance(&seller), 125);
+}
+
+#[test]
+fn usage_receipt_schema_registry_supports_retires_and_rejects() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    assert!(client.is_usage_receipt_schema_version_supported(&1));
+    assert_eq!(client.get_usage_receipt_schema_versions().len(), 1);
+
+    client.register_usage_receipt_schema_version(&2, &UsageReceiptSchemaStatus::Supported);
+    assert!(client.is_usage_receipt_schema_version_supported(&2));
+    let versions = client.get_usage_receipt_schema_versions();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions.get(0), Some(1));
+    assert_eq!(versions.get(1), Some(2));
+
+    client.register_usage_receipt_schema_version(&1, &UsageReceiptSchemaStatus::Retired);
+    assert!(!client.is_usage_receipt_schema_version_supported(&1));
+    assert!(client.is_usage_receipt_schema_version_supported(&2));
+
+    let retired_session = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &100,
+        &50,
+        &BytesN::from_array(&env, &[81; 32]),
+        &next_idempotency_key(&env),
+    );
+    let receipt = Bytes::from_slice(&env, &[1u8; 4]);
+    assert_eq!(
+        client.try_settle_with_usage_receipt(
+            &retired_session,
+            &50,
+            &BytesN::from_array(&env, &[82; 32]),
+            &1,
+            &receipt
+        ),
+        Err(Ok(ContractError::UsageReceiptSchemaNotSupported))
+    );
+    assert_eq!(
+        client.get_session(&retired_session).status,
+        SessionStatus::Open
+    );
+
+    let supported_session = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &100,
+        &50,
+        &BytesN::from_array(&env, &[83; 32]),
+        &next_idempotency_key(&env),
+    );
+    client.settle_with_usage_receipt(
+        &supported_session,
+        &50,
+        &BytesN::from_array(&env, &[84; 32]),
+        &2,
+        &receipt,
+    );
+    let evidence = client.get_usage_receipt_evidence(&supported_session);
+    assert_eq!(evidence.schema_version, 2);
+
+    assert_eq!(
+        client.try_register_usage_receipt_schema_version(&0, &UsageReceiptSchemaStatus::Supported),
+        Err(Ok(ContractError::InvalidUsageReceipt))
+    );
+}
+
+#[test]
+fn cancellation_evidence_retention_is_bounded_and_expires() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    assert_eq!(
+        client.get_cancellation_evidence_retention_ledgers(),
+        validation::DEFAULT_EVIDENCE_RETENTION_LEDGERS
+    );
+
+    assert_eq!(
+        client.try_set_cancellation_evidence_retention_policy(&0),
+        Err(Ok(ContractError::InvalidRetentionPolicy))
+    );
+    assert_eq!(
+        client.try_set_cancellation_evidence_retention_policy(
+            &(validation::MAX_EVIDENCE_RETENTION_LEDGERS + 1)
+        ),
+        Err(Ok(ContractError::InvalidRetentionPolicy))
+    );
+
+    client.set_cancellation_evidence_retention_policy(&10);
+    assert_eq!(client.get_cancellation_evidence_retention_ledgers(), 10);
+    assert_eq!(
+        client
+            .get_cancellation_evidence_retention_policy()
+            .retention_ledgers,
+        10
+    );
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &100,
+        &100_000,
+        &BytesN::from_array(&env, &[91; 32]),
+        &next_idempotency_key(&env),
+    );
+    let finalized_ledger = env.ledger().sequence();
+    client.cancel(&session_id);
+    let evidence = client.get_cancellation_evidence(&session_id);
+    assert_eq!(evidence.session_id, session_id);
+    assert_eq!(evidence.status, SessionStatus::Cancelled);
+    assert_eq!(evidence.finalized_ledger, finalized_ledger);
+    assert_eq!(evidence.retention_expires_at_ledger, finalized_ledger + 10);
+
+    env.ledger().set_sequence_number(finalized_ledger + 10);
+    assert_eq!(
+        client.try_get_cancellation_evidence(&session_id),
+        Err(Ok(ContractError::EvidenceRetentionExpired))
+    );
+    assert_eq!(
+        client.get_session(&session_id).status,
+        SessionStatus::Cancelled
+    );
+
+    assert_eq!(
+        client.try_get_settlement_evidence(&session_id),
+        Err(Ok(ContractError::InvalidStateTransition))
+    );
+}
+
+#[test]
+fn settlement_evidence_retention_is_bounded_and_expires() {
+    let env = Env::default();
+    env.mock_all_auths_allowing_non_root_auth();
+    let contract_id = env.register(UptoSessionContract, ());
+    let client = UptoSessionContractClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let asset = create_test_asset(&env, &buyer, 1_000);
+    initialize_for_asset(&env, &client, &admin, &asset);
+
+    assert_eq!(
+        client.get_settlement_evidence_retention_ledgers(),
+        validation::DEFAULT_EVIDENCE_RETENTION_LEDGERS
+    );
+    assert_eq!(
+        client.try_set_settlement_evidence_retention_policy(&0),
+        Err(Ok(ContractError::InvalidRetentionPolicy))
+    );
+    assert_eq!(
+        client.try_set_settlement_evidence_retention_policy(
+            &(validation::MAX_EVIDENCE_RETENTION_LEDGERS + 1)
+        ),
+        Err(Ok(ContractError::InvalidRetentionPolicy))
+    );
+
+    client.set_settlement_evidence_retention_policy(&7);
+    assert_eq!(client.get_settlement_evidence_retention_ledgers(), 7);
+
+    let session_id = client.create_session(
+        &buyer,
+        &seller,
+        &asset,
+        &100,
+        &100_000,
+        &BytesN::from_array(&env, &[101; 32]),
+        &next_idempotency_key(&env),
+    );
+    let finalized_ledger = env.ledger().sequence();
+    client.settle(&session_id, &40, &BytesN::from_array(&env, &[102; 32]));
+    let evidence = client.get_settlement_evidence(&session_id);
+    assert_eq!(evidence.session_id, session_id);
+    assert_eq!(evidence.status, SessionStatus::Settled);
+    assert_eq!(evidence.finalized_ledger, finalized_ledger);
+    assert_eq!(evidence.retention_expires_at_ledger, finalized_ledger + 7);
+
+    env.ledger().set_sequence_number(finalized_ledger + 7);
+    assert_eq!(
+        client.try_get_settlement_evidence(&session_id),
+        Err(Ok(ContractError::EvidenceRetentionExpired))
+    );
+    assert_eq!(
+        client.get_session(&session_id).status,
+        SessionStatus::Settled
     );
 }

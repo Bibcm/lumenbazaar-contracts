@@ -1,4 +1,4 @@
-use crate::{ContractError, Session};
+use crate::{ContractError, Session, UsageReceiptSchemaStatus};
 use soroban_sdk::{token, Address, BytesN, Env};
 
 pub const MAX_SESSION_DURATION_LEDGERS: u32 = 518_400;
@@ -9,6 +9,12 @@ pub const MAX_CAP_INCREASE_DELAY_LEDGERS: u32 = 17_280;
 pub const MAX_TOKEN_DECIMALS: u32 = 38;
 pub const MAX_TOKEN_NAME_BYTES: u32 = 64;
 pub const MAX_TOKEN_SYMBOL_BYTES: u32 = 12;
+
+pub const MAX_USAGE_RECEIPT_SIZE_BYTES: u32 = 65_536;
+pub const DEFAULT_USAGE_RECEIPT_SIZE_BYTES: u32 = 4_096;
+pub const MIN_USAGE_RECEIPT_SIZE_BYTES: u32 = 1;
+pub const DEFAULT_EVIDENCE_RETENTION_LEDGERS: u32 = 100_000;
+pub const MAX_EVIDENCE_RETENTION_LEDGERS: u32 = MAX_SESSION_DURATION_LEDGERS;
 
 pub const SUPPORTED_RESOURCE_SCHEME_VERSION: u32 = 1;
 pub const SUPPORTED_USAGE_SCHEME_VERSION: u32 = 1;
@@ -109,6 +115,37 @@ pub fn validate_asset_cap(max_session_amount: i128) -> Result<(), ContractError>
         return Err(ContractError::InvalidAssetCap);
     }
     Ok(())
+}
+
+pub fn validate_usage_receipt_size(size_bytes: u32) -> Result<(), ContractError> {
+    if size_bytes == 0 || size_bytes > MAX_USAGE_RECEIPT_SIZE_BYTES {
+        return Err(ContractError::InvalidUsageReceipt);
+    }
+    Ok(())
+}
+
+pub fn validate_usage_receipt_size_policy(max_size_bytes: u32) -> Result<(), ContractError> {
+    if max_size_bytes < MIN_USAGE_RECEIPT_SIZE_BYTES
+        || max_size_bytes > MAX_USAGE_RECEIPT_SIZE_BYTES
+    {
+        return Err(ContractError::InvalidRetentionPolicy);
+    }
+    Ok(())
+}
+
+pub fn validate_evidence_retention_policy(retention_ledgers: u32) -> Result<(), ContractError> {
+    if retention_ledgers == 0 || retention_ledgers > MAX_EVIDENCE_RETENTION_LEDGERS {
+        return Err(ContractError::InvalidRetentionPolicy);
+    }
+    Ok(())
+}
+
+pub fn usage_receipt_schema_status_code(status: &UsageReceiptSchemaStatus) -> u32 {
+    match status {
+        UsageReceiptSchemaStatus::Supported => 1,
+        UsageReceiptSchemaStatus::Deprecated => 2,
+        UsageReceiptSchemaStatus::Retired => 3,
+    }
 }
 
 pub fn validate_asset_policy(
@@ -582,5 +619,57 @@ mod tests {
             validate_create_session(&env, &buyer, &seller, &asset, 100, u32::MAX, &resource_hash),
             Err(ContractError::ExpiredSession)
         );
+    }
+
+    #[test]
+    fn validates_usage_receipt_size_bounds() {
+        assert_eq!(validate_usage_receipt_size(1), Ok(()));
+        assert_eq!(validate_usage_receipt_size(4_096), Ok(()));
+        assert_eq!(validate_usage_receipt_size(65_536), Ok(()));
+        assert_eq!(
+            validate_usage_receipt_size(0),
+            Err(ContractError::InvalidUsageReceipt)
+        );
+        assert_eq!(
+            validate_usage_receipt_size(65_537),
+            Err(ContractError::InvalidUsageReceipt)
+        );
+
+        assert_eq!(validate_usage_receipt_size_policy(1), Ok(()));
+        assert_eq!(validate_usage_receipt_size_policy(65_536), Ok(()));
+        assert_eq!(
+            validate_usage_receipt_size_policy(0),
+            Err(ContractError::InvalidRetentionPolicy)
+        );
+        assert_eq!(
+            validate_usage_receipt_size_policy(65_537),
+            Err(ContractError::InvalidRetentionPolicy)
+        );
+    }
+
+    #[test]
+    fn validates_evidence_retention_bounds() {
+        assert_eq!(validate_evidence_retention_policy(1), Ok(()));
+        assert_eq!(
+            validate_evidence_retention_policy(MAX_EVIDENCE_RETENTION_LEDGERS),
+            Ok(())
+        );
+        assert_eq!(
+            validate_evidence_retention_policy(0),
+            Err(ContractError::InvalidRetentionPolicy)
+        );
+        assert_eq!(
+            validate_evidence_retention_policy(MAX_EVIDENCE_RETENTION_LEDGERS + 1),
+            Err(ContractError::InvalidRetentionPolicy)
+        );
+    }
+
+    #[test]
+    fn maps_usage_receipt_schema_status_codes() {
+        use UsageReceiptSchemaStatus::{Deprecated, Retired, Supported};
+
+        assert_eq!(usage_receipt_schema_status_code(&Supported), 1);
+        assert_eq!(usage_receipt_schema_status_code(&Deprecated), 2);
+        assert_eq!(usage_receipt_schema_status_code(&Retired), 3);
     }
 }

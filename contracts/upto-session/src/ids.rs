@@ -6,6 +6,7 @@ pub const USAGE_COMMITMENT_DOMAIN: &[u8] = b"lumenbazaar/usage-commitment";
 pub const COMMITMENT_INDEX_DOMAIN: &[u8] = b"lumenbazaar/commitment-index";
 pub const INITIALIZATION_CONFIGURATION_DOMAIN: &[u8] = b"lumenbazaar/initialization-config";
 pub const TERMINAL_EVIDENCE_DOMAIN: &[u8] = b"lumenbazaar/terminal-evidence";
+pub const USAGE_RECEIPT_DOMAIN: &[u8] = b"lumenbazaar/usage-receipt";
 pub const IMMUTABLE_TERMS_DOMAIN: &[u8] = b"lumenbazaar/immutable-session-terms";
 
 pub struct SessionIdInput<'a> {
@@ -106,6 +107,26 @@ pub fn terminal_evidence_digest(
         usage_hash.clone(),
     );
     env.crypto().sha256(&payload.to_xdr(env)).to_bytes()
+}
+
+pub fn usage_receipt_digest(
+    env: &Env,
+    session_id: &BytesN<32>,
+    usage_hash: &BytesN<32>,
+    schema_version: u32,
+    receipt: &Bytes,
+) -> BytesN<32> {
+    let domain = domain_preimage(env, USAGE_RECEIPT_DOMAIN, crate::INTERFACE_VERSION);
+    let payload = (
+        schema_version,
+        session_id.clone(),
+        usage_hash.clone(),
+        receipt.clone(),
+    )
+        .to_xdr(env);
+    env.crypto()
+        .sha256(&(domain, payload).to_xdr(env))
+        .to_bytes()
 }
 
 pub fn immutable_session_terms_digest(
