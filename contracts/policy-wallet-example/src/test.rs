@@ -83,6 +83,7 @@ fn standard_policy(
         valid_from_ledger: 0,
         valid_until_ledger,
         allowed_sellers: vec![env, seller.clone()],
+        max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
         allowed_assets: vec![env, asset.clone()],
         allowed_resource_hashes: vec![env, resource_hash.clone()],
         seller_limits: vec![env],
@@ -314,6 +315,7 @@ fn rejects_invalid_or_expired_policy_windows() {
                 valid_from_ledger: 0,
                 valid_until_ledger: 100,
                 allowed_sellers: vec![&env, seller.clone()],
+                max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
                 allowed_assets: vec![&env, asset.clone()],
                 asset_limits: vec![
                     &env,
@@ -350,6 +352,7 @@ fn rejects_invalid_or_expired_policy_windows() {
                 valid_from_ledger: 0,
                 valid_until_ledger: 100,
                 allowed_sellers: vec![&env, seller.clone()],
+                max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
                 allowed_assets: vec![&env, asset.clone()],
                 asset_limits: vec![
                     &env,
@@ -386,6 +389,7 @@ fn rejects_invalid_or_expired_policy_windows() {
                 valid_from_ledger: 101,
                 valid_until_ledger: 100,
                 allowed_sellers: vec![&env, seller.clone()],
+                max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
                 allowed_assets: vec![&env, asset.clone()],
                 asset_limits: vec![
                     &env,
@@ -1162,6 +1166,7 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
         valid_from_ledger: 10,
         valid_until_ledger: 10000,
         allowed_sellers: vec![&env, seller.clone()],
+        max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
         allowed_assets: vec![&env, asset.clone()],
         asset_limits: vec![
             &env,
@@ -1808,6 +1813,7 @@ fn setup_integrated_wallet_and_escrow(
         valid_from_ledger: 0,
         valid_until_ledger: 1_000,
         allowed_sellers: vec![env, seller.clone()],
+        max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
         allowed_assets: vec![env, asset.clone()],
         asset_limits: vec![
             env,
