@@ -637,6 +637,12 @@
         {
           "doc": "",
           "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "location": "data",
           "name": "refunded_amount",
           "type": "i128"
         }
@@ -698,6 +704,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         }
       ],
       "prefix_topics": [
@@ -771,6 +783,12 @@
         {
           "doc": "",
           "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "location": "data",
           "name": "escrowed_amount",
           "type": "i128"
         }
@@ -826,6 +844,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         }
       ],
       "prefix_topics": [
@@ -867,6 +891,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         },
         {
           "doc": "",
@@ -936,6 +966,12 @@
         {
           "doc": "",
           "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "location": "data",
           "name": "refunded_amount",
           "type": "i128"
         }
@@ -995,6 +1031,12 @@
           "location": "data",
           "name": "event_version",
           "type": "u32"
+        },
+        {
+          "doc": "",
+          "location": "data",
+          "name": "event_sequence",
+          "type": "u64"
         },
         {
           "doc": "",
@@ -4903,6 +4945,47 @@
       ],
       "lib": "",
       "name": "TerminalReasonRecord"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NoProposal"
+          }
+        },
+        {
+          "tuple_v0": {
+            "doc": "",
+            "name": "Active",
+            "type": [
+              {
+                "udt": {
+                  "name": "AdminRotation"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "tuple_v0": {
+            "doc": "",
+            "name": "Expired",
+            "type": [
+              {
+                "udt": {
+                  "name": "AdminRotation"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "doc": "",
+      "lib": "",
+      "name": "AdminRotationStatus"
     }
   },
   {

@@ -708,7 +708,9 @@ fn idempotency_retention_boundary_and_divergence_guarantees() {
         None
     );
 
-    // Expired records cannot resolve to a different session; a fresh call creates a distinct session
+    // Expired records cannot resolve to a different session; a fresh call with a
+    // valid future expiry creates a distinct session.
+    let fresh_expiry = AT_THRESHOLD + 1 + 500;
     let fresh_id = client.create_session(
         &harness.buyer,
         &harness.seller,

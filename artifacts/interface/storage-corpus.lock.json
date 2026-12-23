@@ -4,7 +4,7 @@
   "versions": {
     "3": {
       "file": "storage-corpus-v3.json",
-      "sha256": "979749758871d5942fdac257b7cdbc2b8cb63cc45e4eb04afaa3251c904d7fe5",
+      "sha256": "f9085308661c54f422c47edeed5d36f7657d995de02144fc5171b035ea1a480b",
       "migrationEvidence": "migrations/v2-to-v3.json",
       "status": "active"
     }

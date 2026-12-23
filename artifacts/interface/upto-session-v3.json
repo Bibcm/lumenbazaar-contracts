@@ -573,6 +573,11 @@
           "type": "u32"
         },
         {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
+        },
+        {
           "name": "refunded_amount",
           "location": "data",
           "type": "i128"
@@ -623,6 +628,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         }
       ]
     },
@@ -681,6 +691,11 @@
           "type": "u32"
         },
         {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
+        },
+        {
           "name": "escrowed_amount",
           "location": "data",
           "type": "i128"
@@ -726,6 +741,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         }
       ]
     },
@@ -758,6 +778,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         },
         {
           "name": "refunded_amount",
@@ -812,6 +837,11 @@
           "type": "u32"
         },
         {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
+        },
+        {
           "name": "refunded_amount",
           "location": "data",
           "type": "i128"
@@ -861,6 +891,11 @@
           "name": "event_version",
           "location": "data",
           "type": "u32"
+        },
+        {
+          "name": "event_sequence",
+          "location": "data",
+          "type": "u64"
         },
         {
           "name": "refunded_amount",

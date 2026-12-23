@@ -399,6 +399,8 @@ function decodeTyped(sdk, value) {
       return { type: "i128", value: native.toString() };
     case "scvU32":
       return { type: "u32", value: Number(native) };
+    case "scvU64":
+      return { type: "u64", value: native.toString() };
     default:
       throw new Error(`unexpected ScVal type ${value.type}`);
   }

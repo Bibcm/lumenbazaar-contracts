@@ -1076,7 +1076,8 @@ impl UptoSessionContract {
         )?;
         storage::write_session_index(&env, sequence, &session_id);
         storage::write_idempotency_key(&env, &buyer, &idempotency_key, &session_id);
-        events::publish_session_created(&env, &session);
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
+        events::publish_session_created(&env, &session, event_sequence);
 
         Ok(session_id)
     }
@@ -1269,6 +1270,7 @@ impl UptoSessionContract {
         session.usage_scheme_version = Some(validation::SUPPORTED_USAGE_SCHEME_VERSION);
         storage::write_session(&env, &session)?;
         storage::index_session_commitment(&env, &CommitmentKind::Usage, &usage_hash, &session_id)?;
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_settled(
             &env,
             &session_id,
@@ -1277,6 +1279,7 @@ impl UptoSessionContract {
             actual_amount,
             refunded_amount,
             &usage_hash,
+            event_sequence,
         );
 
         Ok(())
@@ -1453,12 +1456,14 @@ impl UptoSessionContract {
         session.status = SessionStatus::Cancelled;
         session.finalized_ledger = Some(env.ledger().sequence());
         storage::write_session(&env, &session)?;
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_cancelled(
             &env,
             &session_id,
             &session.buyer,
             &session.asset,
             refunded_amount,
+            event_sequence,
         );
 
         Ok(())
@@ -1530,6 +1535,7 @@ impl UptoSessionContract {
         session.escrowed_amount = new_max_amount;
         storage::write_session(&env, &session)?;
 
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_cap_reduced(
             &env,
             &session_id,
@@ -1538,6 +1544,7 @@ impl UptoSessionContract {
             previous_max_amount,
             new_max_amount,
             refund_difference,
+            event_sequence,
         );
 
         Ok(())
@@ -1662,6 +1669,7 @@ impl UptoSessionContract {
         session.status = SessionStatus::Rejected;
         session.finalized_ledger = Some(env.ledger().sequence());
         storage::write_session(&env, &session)?;
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_rejected(
             &env,
             &session_id,
@@ -1669,6 +1677,7 @@ impl UptoSessionContract {
             &session.buyer,
             &session.asset,
             refunded_amount,
+            event_sequence,
         );
         Ok(())
     }
@@ -2240,6 +2249,7 @@ impl UptoSessionContract {
         session.expires_at_ledger = new_expires_at_ledger;
         storage::write_session(&env, &session)?;
 
+        let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_expiry_extended(
             &env,
             &session_id,
@@ -2247,6 +2257,7 @@ impl UptoSessionContract {
             &session.seller,
             previous_expires_at_ledger,
             new_expires_at_ledger,
+            event_sequence,
         );
 
         Ok(())
@@ -2357,7 +2368,8 @@ fn recover_open_session(env: &Env, session: &mut Session) -> Result<(), Contract
     session.status = SessionStatus::Expired;
     session.finalized_ledger = Some(env.ledger().sequence());
     storage::write_session(env, session)?;
-    events::publish_session_recovered(env, session, refunded_amount);
+    let event_sequence = storage::take_next_session_event_sequence(env, &session.id)?;
+    events::publish_session_recovered(env, session, refunded_amount, event_sequence);
     Ok(())
 }
 
