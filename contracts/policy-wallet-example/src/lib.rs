@@ -6,6 +6,9 @@ use soroban_sdk::{
     BytesN, Env, Vec,
 };
 
+#[cfg(test)]
+use soroban_sdk::testutils::storage::Instance as _;
+
 pub const LEDGERS_PER_DAY: u32 = 17_280;
 pub const MAX_ALLOWED_SELLERS: u32 = 16;
 pub const MAX_ALLOWED_ASSETS: u32 = 16;
@@ -107,6 +110,17 @@ pub struct OwnerRecoveryRequest {
 pub struct PolicyPreviewResult {
     pub allowed: bool,
     pub denial_reason: PolicyDenialReason,
+    pub configuration_version: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyLimits {
+    pub configuration_version: u32,
+    pub max_allowed_assets: u32,
+    pub max_allowed_resource_hashes: u32,
+    pub allowed_asset_count: u32,
+    pub allowed_resource_hash_count: u32,
 }
 
 #[contracttype]
@@ -171,7 +185,9 @@ pub struct PolicyActiveWindowStatus {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DecisionReceipt {
-    pub policy_version: u32,
+    pub configuration_version: u32,
+    pub denial_reason: PolicyDenialReason,
+    pub policy_revision: u32,
     pub agent: Address,
     pub seller: Address,
     pub asset: Address,
@@ -193,6 +209,8 @@ pub struct PolicyDecisionCommitted {
     pub decision_digest: BytesN<32>,
     pub amount: i128,
     pub ledger_day: u32,
+    pub configuration_version: u32,
+    pub denial_reason: PolicyDenialReason,
 }
 
 #[cfg(test)]
@@ -753,6 +771,25 @@ impl PolicyWalletExampleContract {
         Ok(read_policy(&env, &agent)?.revision)
     }
 
+    /// Explicit version of the example policy configuration format. Every
+    /// decision, digest, and receipt is bound to this value.
+    pub fn get_configuration_version(_env: Env) -> u32 {
+        POLICY_CONFIGURATION_VERSION
+    }
+
+    /// Observable allowlist-count limits and current usage for an agent's
+    /// policy. These are the same bounds enforced by `set_policy`.
+    pub fn get_policy_limits(env: Env, agent: Address) -> Result<PolicyLimits, PolicyWalletError> {
+        let policy = read_policy(&env, &agent)?;
+        Ok(PolicyLimits {
+            configuration_version: POLICY_CONFIGURATION_VERSION,
+            max_allowed_assets: MAX_ALLOWED_ASSETS,
+            max_allowed_resource_hashes: MAX_ALLOWED_RESOURCE_HASHES,
+            allowed_asset_count: policy.allowed_assets.len(),
+            allowed_resource_hash_count: policy.allowed_resource_hashes.len(),
+        })
+    }
+
     /// Returns a paginated view of policy IDs assigned to a specific agent.
     /// Results are deterministically ordered and bounded by MAX_POLICY_PAGE_SIZE.
     pub fn get_agent_policies(
@@ -1050,6 +1087,7 @@ impl PolicyWalletExampleContract {
             Ok(()) => PolicyPreviewResult {
                 allowed: true,
                 denial_reason: PolicyDenialReason::None,
+                configuration_version: POLICY_CONFIGURATION_VERSION,
             },
             Err(err) => PolicyPreviewResult {
                 allowed: false,
@@ -1103,6 +1141,22 @@ impl PolicyWalletExampleContract {
         .publish(&env);
 
         Ok(())
+    }
+
+    /// Same authorization boundary as `authorize_payment`, but returns an
+    /// explicit decision receipt carrying the configuration version, the
+    /// denial-reason code (`None` on success), the policy revision, and the
+    /// resulting daily counters. This makes the example policy decision
+    /// observable without changing the authorization rules.
+    pub fn authorize_payment_with_receipt(
+        env: Env,
+        agent: Address,
+        seller: Address,
+        asset: Address,
+        amount: i128,
+        resource_hash: BytesN<32>,
+    ) -> Result<DecisionReceipt, PolicyWalletError> {
+        authorize_payment_inner(&env, &agent, &seller, &asset, amount, &resource_hash)
     }
 
     /// Authorizes a payment while binding a caller-provided nonce to prevent replay attacks
@@ -1286,6 +1340,57 @@ impl PolicyWalletExampleContract {
     }
 }
 
+fn authorize_payment_inner(
+    env: &Env,
+    agent: &Address,
+    seller: &Address,
+    asset: &Address,
+    amount: i128,
+    resource_hash: &BytesN<32>,
+) -> Result<DecisionReceipt, PolicyWalletError> {
+    agent.require_auth();
+    validate_payment(env, agent, seller, asset, amount, resource_hash)?;
+
+    let ledger_day = current_ledger_day(env);
+    record_payment_spend(env, agent, seller, resource_hash, amount, ledger_day)?;
+    extend_instance_ttl(env);
+
+    let policy = read_policy(env, agent)?;
+    let mut digest_payload = Bytes::new(env);
+    digest_payload.append(&policy.revision.to_xdr(env));
+    digest_payload.append(&POLICY_CONFIGURATION_VERSION.to_xdr(env));
+    digest_payload.append(&amount.to_xdr(env));
+    digest_payload.append(&ledger_day.to_xdr(env));
+    let decision_digest = env.crypto().sha256(&digest_payload).into();
+
+    PolicyDecisionCommitted {
+        agent: agent.clone(),
+        seller: seller.clone(),
+        decision_digest,
+        amount,
+        ledger_day,
+        configuration_version: POLICY_CONFIGURATION_VERSION,
+        denial_reason: PolicyDenialReason::None,
+    }
+    .publish(env);
+
+    Ok(DecisionReceipt {
+        configuration_version: POLICY_CONFIGURATION_VERSION,
+        denial_reason: PolicyDenialReason::None,
+        policy_revision: policy.revision,
+        agent: agent.clone(),
+        seller: seller.clone(),
+        asset: asset.clone(),
+        amount,
+        resource_hash: resource_hash.clone(),
+        ledger_day,
+        new_daily_spend: read_daily_spend(env, agent, ledger_day),
+        new_seller_spend: read_daily_seller_spend(env, agent, seller, ledger_day),
+        new_resource_spend: read_daily_resource_spend(env, agent, resource_hash, ledger_day),
+        new_auth_count: read_daily_auth_count(env, agent, ledger_day),
+    })
+}
+
 fn read_config(env: &Env) -> Result<WalletConfig, PolicyWalletError> {
     env.storage()
         .instance()
@@ -1437,13 +1542,18 @@ fn validate_policy(env: &Env, policy: &SpendingPolicy) -> Result<(), PolicyWalle
         || policy.allowed_sellers.len() > policy.max_allowed_sellers_count
         || has_duplicate_addresses(&policy.allowed_sellers)
         || policy.allowed_assets.is_empty()
-        || policy.allowed_assets.len() > MAX_ALLOWED_ASSETS
         || has_duplicate_addresses(&policy.allowed_assets)
         || policy.allowed_resource_hashes.is_empty()
-        || policy.allowed_resource_hashes.len() > MAX_ALLOWED_RESOURCE_HASHES
         || has_duplicate_hashes(&policy.allowed_resource_hashes)
     {
         return Err(PolicyWalletError::InvalidPolicy);
+    }
+
+    if policy.allowed_assets.len() > MAX_ALLOWED_ASSETS {
+        return Err(PolicyWalletError::AllowedAssetCountExceeded);
+    }
+    if policy.allowed_resource_hashes.len() > MAX_ALLOWED_RESOURCE_HASHES {
+        return Err(PolicyWalletError::ResourceHashCountExceeded);
     }
 
     if policy.valid_until_ledger <= env.ledger().sequence() {
@@ -1819,12 +1929,13 @@ pub fn compute_policy_configuration_digest(
     env: &Env,
     owner: &Address,
     policy: &SpendingPolicy,
+    contract_address: &Address,
 ) -> BytesN<32> {
     let domain = (
         Bytes::from_slice(env, POLICY_CONFIGURATION_DOMAIN),
         POLICY_CONFIGURATION_VERSION,
         env.ledger().network_id(),
-        env.current_contract_address(),
+        contract_address.clone(),
     )
         .to_xdr(env);
     let payload = (

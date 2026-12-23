@@ -647,7 +647,6 @@ fn public_interface_is_callable() {
                 expires_at_ledger: 10,
                 resource_hash: &resource_hash,
                 sequence: 0,
-                idempotency_key: &idempotency_key,
             },
         )
     });

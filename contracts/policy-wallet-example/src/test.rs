@@ -1217,9 +1217,8 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
     assert_ne!(digest_1, other_contract_digest);
 
     // Domain separation: Different network id -> different digest
-    let digest_owner_scope = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &baseline_policy)
-    });
+    let digest_owner_scope =
+        compute_policy_configuration_digest(&env, &owner, &baseline_policy, &contract_id);
     assert_eq!(digest_1, digest_owner_scope);
 
     // 2. Acceptance Criteria: Any enforced policy field changes the digest
@@ -1229,16 +1228,13 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
     let other_agent = Address::generate(&env);
     let mut modified = baseline_policy.clone();
     modified.agent = other_agent;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing owner
     let other_owner = Address::generate(&env);
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &other_owner, &baseline_policy)
-    });
+    let digest_mod =
+        compute_policy_configuration_digest(&env, &other_owner, &baseline_policy, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing max_amount_per_payment
@@ -1262,52 +1258,40 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
     // Changing max_authorizations_per_day
     let mut modified = baseline_policy.clone();
     modified.max_authorizations_per_day = 49;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing valid_from_ledger
     let mut modified = baseline_policy.clone();
     modified.valid_from_ledger = 11;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing valid_until_ledger
     let mut modified = baseline_policy.clone();
     modified.valid_until_ledger = 9999;
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing allowed_sellers
     let other_seller = Address::generate(&env);
     let mut modified = baseline_policy.clone();
     modified.allowed_sellers = vec![&env, other_seller.clone()];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing allowed_assets
     let other_asset = Address::generate(&env);
     let mut modified = baseline_policy.clone();
     modified.allowed_assets = vec![&env, other_asset.clone()];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing allowed_resource_hashes
     let other_res_hash = BytesN::from_array(&env, &[2; 32]);
     let mut modified = baseline_policy.clone();
     modified.allowed_resource_hashes = vec![&env, other_res_hash.clone()];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing seller_limits
@@ -1320,9 +1304,7 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
             max_amount_per_day: 500,
         },
     ];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // Changing resource_limits
@@ -1335,9 +1317,7 @@ fn policy_configuration_digest_is_deterministic_domain_separated_and_sensitive_t
             max_amount_per_day: 400,
         },
     ];
-    let digest_mod = env.as_contract(&contract_id, || {
-        compute_policy_configuration_digest(&env, &owner, &modified)
-    });
+    let digest_mod = compute_policy_configuration_digest(&env, &owner, &modified, &contract_id);
     assert_ne!(digest_1, digest_mod);
 
     // 3. Acceptance Criteria: Golden vector documents canonical field ordering
@@ -2222,6 +2202,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyNotFound,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2236,6 +2217,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyNotActive,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2251,6 +2233,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: true,
             denial_reason: PolicyDenialReason::None,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     // Assert no mutation occurred
@@ -2263,6 +2246,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::InvalidAmount,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     assert_eq!(
@@ -2270,6 +2254,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::InvalidAmount,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2279,6 +2264,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsPaymentCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2288,6 +2274,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::SellerNotAllowed,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2297,6 +2284,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AssetNotAllowed,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2306,6 +2294,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::ResourceHashNotAllowed,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2321,6 +2310,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AuthorizationLimitExceeded,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2337,6 +2327,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsDailyCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2356,6 +2347,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsPaymentCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     // Daily cap violation
@@ -2366,6 +2358,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsDailyCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2388,6 +2381,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsPaymentCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
     // Daily cap violation: spent on resource is already 35. 35 + 10 = 45 > 40
@@ -2396,6 +2390,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::AmountExceedsDailyCap,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2406,6 +2401,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyExpired,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 
@@ -2416,6 +2412,7 @@ fn preview_payment_matches_check_payment_and_never_mutates_state() {
         PolicyPreviewResult {
             allowed: false,
             denial_reason: PolicyDenialReason::PolicyRevoked,
+            configuration_version: POLICY_CONFIGURATION_VERSION,
         }
     );
 }
