@@ -293,6 +293,23 @@ pub struct SettlementPreview {
     pub rejection_reason: SettlementRejectionReason,
 }
 
+/// Versioned, read-only capability view of whether `seller` may settle a
+/// session for `actual_amount`. Mirrors `preview_settle` validation but
+/// performs no state writes, requires no authorization, and is safe to repeat
+/// or replay.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SellerSettlementCapability {
+    pub response_version: u32,
+    pub session_id: BytesN<32>,
+    pub eligible: bool,
+    pub actual_amount: i128,
+    pub seller_payout: i128,
+    pub buyer_refund: i128,
+    pub is_expired: bool,
+    pub rejection_reason: SettlementRejectionReason,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CancellationRejectionReason {
@@ -309,6 +326,20 @@ pub enum CancellationRejectionReason {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CancellationPreview {
+    pub eligible: bool,
+    pub refundable_amount: i128,
+    pub is_expired: bool,
+    pub rejection_reason: CancellationRejectionReason,
+}
+
+/// Versioned, read-only capability view of whether `buyer` may cancel a
+/// session. Mirrors `preview_cancel` validation but performs no state writes,
+/// requires no authorization, and is safe to repeat or replay.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BuyerCancellationCapability {
+    pub response_version: u32,
+    pub session_id: BytesN<32>,
     pub eligible: bool,
     pub refundable_amount: i128,
     pub is_expired: bool,
