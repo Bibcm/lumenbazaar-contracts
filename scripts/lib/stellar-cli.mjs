@@ -55,6 +55,29 @@ export const DEFAULT_RPC_RETRY_POLICY = Object.freeze({
   backoffFactor: 2,
 });
 
+export const DEFAULT_SEQUENCE_RECOVERY_POLICY = Object.freeze({
+  maxAttempts: 3,
+  initialDelayMs: 250,
+  maxDelayMs: 2_000,
+  backoffFactor: 2,
+});
+
+export const SAFE_SEQUENCE_RETRY_OPERATIONS = Object.freeze([
+  "upload-wasm",
+  "deploy-contract",
+  "initialize-contract",
+]);
+
+export class SequenceRecoveryError extends Error {
+  constructor(code, message, details = {}) {
+    super(message);
+    this.name = "SequenceRecoveryError";
+    this.code = code;
+    Object.assign(this, details);
+  }
+}
+
+const ACCOUNT_ID_PATTERN = /^G[A-Z2-7]{55}$/;
 const HASH_PATTERN = /^[a-f0-9]{64}$/;
 const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const TERMINAL_HTTP_STATUSES = new Set([400, 401, 403, 404, 405, 422]);
@@ -424,6 +447,122 @@ export function resolveRpcRetryPolicy(overrides = {}, env = process.env) {
   };
 }
 
+export function resolveSequenceRecoveryPolicy(overrides = {}, env = process.env) {
+  const parseIntOption = (raw, fallback, name, min = 1) => {
+    if (raw === undefined || raw === null || raw === "") {
+      return fallback;
+    }
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < min) {
+      throw new Error(`${name} must be an integer >= ${min}`);
+    }
+    return parsed;
+  };
+  const parseFactor = (raw, fallback) => {
+    if (raw === undefined || raw === null || raw === "") {
+      return fallback;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      throw new Error("backoffFactor must be a finite number >= 1");
+    }
+    return parsed;
+  };
+
+  return {
+    maxAttempts: parseIntOption(
+      overrides.maxAttempts ?? env.LUMENBAZAAR_SEQ_RECOVERY_MAX_ATTEMPTS,
+      DEFAULT_SEQUENCE_RECOVERY_POLICY.maxAttempts,
+      "maxAttempts",
+      1,
+    ),
+    initialDelayMs: parseIntOption(
+      overrides.initialDelayMs ?? env.LUMENBAZAAR_SEQ_RECOVERY_INITIAL_DELAY_MS,
+      DEFAULT_SEQUENCE_RECOVERY_POLICY.initialDelayMs,
+      "initialDelayMs",
+      0,
+    ),
+    maxDelayMs: parseIntOption(
+      overrides.maxDelayMs ?? env.LUMENBAZAAR_SEQ_RECOVERY_MAX_DELAY_MS,
+      DEFAULT_SEQUENCE_RECOVERY_POLICY.maxDelayMs,
+      "maxDelayMs",
+      0,
+    ),
+    backoffFactor: parseFactor(
+      overrides.backoffFactor ?? env.LUMENBAZAAR_SEQ_RECOVERY_BACKOFF_FACTOR,
+      DEFAULT_SEQUENCE_RECOVERY_POLICY.backoffFactor,
+    ),
+  };
+}
+
+export function isOperationSafeForSequenceRetry(operationType) {
+  return (
+    typeof operationType === "string" && SAFE_SEQUENCE_RETRY_OPERATIONS.includes(operationType)
+  );
+}
+
+export function classifySequenceConflict(error) {
+  if (!error) {
+    return { isSequenceConflict: false, isAmbiguous: false, kind: "none", reason: "empty error" };
+  }
+
+  const code = String(error.code ?? error.cause?.code ?? "");
+  const resultCode = String(error.resultCode ?? error.cause?.resultCode ?? "");
+  const outcomeStatus = String(error.outcome?.status ?? "");
+  const message = String(error.message ?? error);
+  const stderr = String(error.stderr ?? "");
+  const combined = `${message}\n${stderr}\n${resultCode}`;
+
+  if (
+    code === "TX_BAD_SEQ" ||
+    resultCode.toLowerCase() === "tx_bad_seq" ||
+    /\b(?:tx_bad_seq|txBadSeq|bad_seq|bad\s+sequence|sequence\s+number\s+(?:does\s+not\s+match|mismatch)|invalid\s+sequence\s+number|source\s+account\s+sequence)\b/i.test(
+      combined,
+    )
+  ) {
+    return {
+      isSequenceConflict: true,
+      isAmbiguous: false,
+      kind: "bad_sequence",
+      reason: "source account sequence number rejected (tx_bad_seq)",
+    };
+  }
+
+  if (
+    code === "STALE_ACCOUNT_STATE" ||
+    /\b(?:stale\s+account|stale\s+sequence|account\s+(?:state\s+is\s+stale|entry\s+changed|sequence\s+advanced)|source\s+account\s+(?:is\s+)?stale)\b/i.test(
+      combined,
+    )
+  ) {
+    return {
+      isSequenceConflict: true,
+      isAmbiguous: false,
+      kind: "stale_account",
+      reason: "stale source account state detected",
+    };
+  }
+
+  if (
+    code === "AMBIGUOUS_SUBMISSION" ||
+    code === "AMBIGUOUS_SUBMISSION_OUTCOME" ||
+    code === "RPC_RETRY_EXHAUSTED" ||
+    code === "RPC_TOTAL_TIMEOUT_EXCEEDED" ||
+    error.ambiguous === true ||
+    outcomeStatus === "TIMED_OUT" ||
+    outcomeStatus === "PENDING" ||
+    error.status === "PENDING"
+  ) {
+    return {
+      isSequenceConflict: false,
+      isAmbiguous: true,
+      kind: "ambiguous_submission",
+      reason: code || outcomeStatus || "ambiguous submission outcome",
+    };
+  }
+
+  return { isSequenceConflict: false, isAmbiguous: false, kind: "none", reason: "not a sequence conflict" };
+}
+
 export function classifyRpcError(error) {
   if (!error) {
     return { retryable: false, category: "terminal_unknown", reason: "empty error" };
@@ -444,9 +583,20 @@ export function classifyRpcError(error) {
   if (
     code === "NETWORK_PASSPHRASE_MISMATCH" ||
     code === "MISSING_EXPECTED_NETWORK_PASSPHRASE" ||
-    code === "TRANSACTION_IDENTITY_MISMATCH"
+    code === "TRANSACTION_IDENTITY_MISMATCH" ||
+    code === "STALE_ENVELOPE_RESUBMISSION_BLOCKED" ||
+    code === "UNSAFE_SEQUENCE_RETRY"
   ) {
     return { retryable: false, category: "safety_violation", reason: code };
+  }
+
+  const sequenceConflict = classifySequenceConflict(error);
+  if (sequenceConflict.isSequenceConflict) {
+    return {
+      retryable: false,
+      category: "sequence_conflict",
+      reason: sequenceConflict.kind,
+    };
   }
 
   if (
@@ -775,6 +925,465 @@ export async function submitTransactionWithRetry({
   );
 }
 
+export async function loadAccountSequenceState({
+  accountId,
+  horizonUrl = process.env.LUMENBAZAAR_HORIZON_URL || "https://horizon-testnet.stellar.org",
+  fetchImpl = fetch,
+  timeoutMs = DEFAULT_RPC_RETRY_POLICY.attemptTimeoutMs,
+  retryPolicy,
+} = {}) {
+  if (typeof accountId !== "string" || !ACCOUNT_ID_PATTERN.test(accountId)) {
+    throw new SequenceRecoveryError(
+      "INVALID_ACCOUNT_ID",
+      `Account state reload requires a valid G-address; got ${JSON.stringify(accountId)}.`,
+    );
+  }
+  const baseUrl = String(horizonUrl || "").replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(baseUrl)) {
+    throw new SequenceRecoveryError(
+      "INVALID_HORIZON_URL",
+      "Horizon URL must use http:// or https://.",
+    );
+  }
+
+  const policy = resolveRpcRetryPolicy({
+    ...retryPolicy,
+    attemptTimeoutMs: Math.max(1, Math.ceil(Math.min(timeoutMs, retryPolicy?.attemptTimeoutMs ?? timeoutMs))),
+  });
+
+  const body = await withBoundedRetry(
+    async ({ timeoutMs: attemptBudgetMs }) => {
+      const response = await fetchImpl(`${baseUrl}/accounts/${accountId}`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(Math.max(1, Math.ceil(attemptBudgetMs))),
+      });
+      if (!response.ok) {
+        const err = new Error(`Horizon account lookup returned HTTP ${response.status}.`);
+        err.httpStatus = response.status;
+        throw err;
+      }
+      return response.json();
+    },
+    { ...policy, operationName: `loadAccountState(${accountId.slice(0, 8)})` },
+  );
+
+  const rawSequence = body?.sequence;
+  if (typeof rawSequence !== "string" && typeof rawSequence !== "number") {
+    throw new SequenceRecoveryError(
+      "INVALID_ACCOUNT_STATE",
+      `Horizon account state for ${accountId} is missing a sequence number.`,
+    );
+  }
+  const sequence = String(rawSequence).trim();
+  if (!/^\d+$/.test(sequence)) {
+    throw new SequenceRecoveryError(
+      "INVALID_ACCOUNT_STATE",
+      `Horizon account state for ${accountId} returned non-numeric sequence ${JSON.stringify(rawSequence)}.`,
+    );
+  }
+  const lastModifiedLedger = Number.isInteger(body?.last_modified_ledger)
+    ? body.last_modified_ledger
+    : null;
+
+  return {
+    accountId,
+    sequence,
+    sequenceBigInt: BigInt(sequence),
+    lastModifiedLedger,
+    loadedAt: new Date().toISOString(),
+  };
+}
+
+function normalizeSequenceBigInt(state) {
+  if (!state) return null;
+  if (typeof state.sequenceBigInt === "bigint") return state.sequenceBigInt;
+  if (typeof state.sequence === "bigint") return state.sequence;
+  if (
+    (typeof state.sequence === "string" || typeof state.sequence === "number") &&
+    /^\d+$/.test(String(state.sequence).trim())
+  ) {
+    return BigInt(String(state.sequence).trim());
+  }
+  throw new SequenceRecoveryError(
+    "INVALID_ACCOUNT_STATE",
+    `Reloaded account state has invalid sequence ${JSON.stringify(state.sequence)}.`,
+  );
+}
+
+/**
+ * Recovers deterministically from source-account sequence conflicts (`tx_bad_seq` / stale account)
+ * during deployment operations.
+ *
+ * Guarantees:
+ * - Never blindly resubmits a stale signed envelope (tracks envelope digests & tx hashes).
+ * - Only rebuilds operations explicitly proven safe to retry (`SAFE_SEQUENCE_RETRY_OPERATIONS`).
+ * - Always reloads account state before rebuilding on a new sequence.
+ * - Preserves completed deployment steps and existing transaction evidence.
+ * - Fails closed on ambiguous submission outcomes that cannot be proven safe.
+ */
+export async function executeWithSequenceRecovery({
+  operationName,
+  operationType,
+  sourceAccount: source,
+  network = "testnet",
+  loadAccountState,
+  buildAndSubmit,
+  checkTransactionStatus,
+  verifyStepCompleted,
+  recoveryPolicy,
+  env = process.env,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  log,
+  redact = [],
+} = {}) {
+  if (typeof operationName !== "string" || operationName.trim().length === 0) {
+    throw new Error("operationName must be a non-empty string.");
+  }
+  if (typeof buildAndSubmit !== "function") {
+    throw new Error("buildAndSubmit callback is required.");
+  }
+
+  const policy = resolveSequenceRecoveryPolicy(recoveryPolicy, env);
+  const redactions = [...redact, ...(source ? [source] : [])];
+  const recoveryEvents = [];
+  const emit = (event, fields) => {
+    const entry = { event, operationName, operationType: operationType ?? "unknown", ...fields };
+    recoveryEvents.push(entry);
+    if (typeof log === "function") {
+      log(entry);
+    } else {
+      logDeployment(event, entry, { redact: redactions });
+    }
+  };
+
+  // Never repeat a step that is already verified as completed.
+  if (typeof verifyStepCompleted === "function") {
+    const existing = await verifyStepCompleted({ phase: "pre-flight" });
+    if (existing?.completed) {
+      emit("deployment.sequence-conflict.already-completed", {
+        phase: "pre-flight",
+        transactionHash: existing.transactionHash ?? existing.result?.transactionHash ?? null,
+      });
+      return {
+        result: existing.result,
+        recovered: false,
+        alreadyCompleted: true,
+        attempts: 0,
+        accountState: null,
+        recoveryEvents,
+      };
+    }
+  }
+
+  let accountState = null;
+  if (typeof loadAccountState === "function") {
+    accountState = await loadAccountState({ source, network, attempt: 1, reason: "initial" });
+    if (accountState) {
+      accountState = {
+        ...accountState,
+        sequenceBigInt: normalizeSequenceBigInt(accountState),
+      };
+    }
+  }
+
+  const staleEnvelopeDigests = new Set();
+  const staleTransactionHashes = new Set();
+
+  for (let attempt = 1; attempt <= policy.maxAttempts; attempt += 1) {
+    const previousSequence = accountState ? normalizeSequenceBigInt(accountState) : null;
+    let attemptEnvelopeDigest = null;
+    let attemptTransactionHash = null;
+
+    const registerEnvelope = ({ signedXdr, transactionHash } = {}) => {
+      if (typeof signedXdr === "string" && signedXdr.length > 0) {
+        const digest = createHash("sha256").update(signedXdr, "utf8").digest("hex");
+        if (staleEnvelopeDigests.has(digest)) {
+          throw new SequenceRecoveryError(
+            "STALE_ENVELOPE_RESUBMISSION_BLOCKED",
+            `Refusing to resubmit stale signed envelope for ${operationName} on attempt ${attempt}; transaction must be rebuilt with a fresh sequence.`,
+            { operationName, operationType, attempt },
+          );
+        }
+        attemptEnvelopeDigest = digest;
+      }
+      if (typeof transactionHash === "string" && HASH_PATTERN.test(transactionHash)) {
+        if (staleTransactionHashes.has(transactionHash)) {
+          throw new SequenceRecoveryError(
+            "STALE_ENVELOPE_RESUBMISSION_BLOCKED",
+            `Refusing to resubmit stale transaction ${transactionHash} for ${operationName} on attempt ${attempt}; transaction must be rebuilt with a fresh sequence.`,
+            { operationName, operationType, attempt, transactionHash },
+          );
+        }
+        attemptTransactionHash = transactionHash;
+      }
+    };
+
+    try {
+      const result = await buildAndSubmit({
+        attempt,
+        maxAttempts: policy.maxAttempts,
+        accountState,
+        previousSequence: previousSequence !== null ? previousSequence.toString() : null,
+        registerEnvelope,
+      });
+      if (result && typeof result === "object") {
+        registerEnvelope({
+          signedXdr: result.signedXdr,
+          transactionHash: result.transactionHash,
+        });
+      }
+      if (attempt > 1) {
+        emit("deployment.sequence-conflict.recovered", {
+          attempt,
+          maxAttempts: policy.maxAttempts,
+          sequence: accountState?.sequence ?? null,
+          transactionHash: result?.transactionHash ?? attemptTransactionHash ?? null,
+        });
+      }
+      return {
+        result,
+        recovered: attempt > 1,
+        alreadyCompleted: false,
+        attempts: attempt,
+        accountState,
+        recoveryEvents,
+      };
+    } catch (error) {
+      if (error instanceof SequenceRecoveryError && error.code === "STALE_ENVELOPE_RESUBMISSION_BLOCKED") {
+        throw error;
+      }
+
+      const conflict = classifySequenceConflict(error);
+      const txHash =
+        (typeof error?.transactionHash === "string" && HASH_PATTERN.test(error.transactionHash)
+          ? error.transactionHash
+          : null) ?? attemptTransactionHash;
+
+      if (attemptEnvelopeDigest) staleEnvelopeDigests.add(attemptEnvelopeDigest);
+      if (txHash) staleTransactionHashes.add(txHash);
+
+      if (!conflict.isSequenceConflict && !conflict.isAmbiguous) {
+        throw error;
+      }
+
+      // First check if the submitted transaction actually landed or failed on ledger.
+      if (txHash && typeof checkTransactionStatus === "function") {
+        const txStatus = await checkTransactionStatus(txHash, { attempt, operationName });
+        if (txStatus?.status === "SUCCESS") {
+          emit("deployment.sequence-conflict.already-completed", {
+            phase: "post-error-tx-check",
+            attempt,
+            transactionHash: txHash,
+          });
+          return {
+            result: txStatus.result ?? { ...txStatus, transactionHash: txHash },
+            recovered: true,
+            alreadyCompleted: true,
+            attempts: attempt,
+            accountState,
+            recoveryEvents,
+          };
+        }
+        if (txStatus?.status === "FAILED") {
+          throw new SequenceRecoveryError(
+            "TRANSACTION_FAILED_ON_LEDGER",
+            `Transaction ${txHash} for ${operationName} failed on ledger; refusing to rebuild or overwrite evidence.`,
+            {
+              operationName,
+              operationType,
+              attempt,
+              transactionHash: txHash,
+              transactionStatus: txStatus,
+              cause: error,
+            },
+          );
+        }
+        if (txStatus?.status === "PENDING") {
+          throw new SequenceRecoveryError(
+            "AMBIGUOUS_SUBMISSION_OUTCOME",
+            `Transaction ${txHash} for ${operationName} is still PENDING on network; refusing to submit a conflicting transaction. Inspect ${txHash} before resuming.`,
+            {
+              operationName,
+              operationType,
+              attempt,
+              transactionHash: txHash,
+              previousSequence: previousSequence?.toString() ?? null,
+              cause: error,
+            },
+          );
+        }
+      }
+
+      // Check step-level idempotency before deciding whether to rebuild.
+      if (typeof verifyStepCompleted === "function") {
+        const existing = await verifyStepCompleted({
+          phase: "post-error",
+          attempt,
+          transactionHash: txHash,
+        });
+        if (existing?.completed) {
+          emit("deployment.sequence-conflict.already-completed", {
+            phase: "post-error-step-check",
+            attempt,
+            transactionHash: existing.transactionHash ?? existing.result?.transactionHash ?? txHash,
+          });
+          return {
+            result: existing.result,
+            recovered: true,
+            alreadyCompleted: true,
+            attempts: attempt,
+            accountState,
+            recoveryEvents,
+          };
+        }
+      }
+
+      // Handle ambiguous submission outcomes conservatively.
+      if (conflict.isAmbiguous) {
+        emit("deployment.sequence-conflict.ambiguous-submission", {
+          attempt,
+          maxAttempts: policy.maxAttempts,
+          transactionHash: txHash,
+          previousSequence: previousSequence?.toString() ?? null,
+          reason: conflict.reason,
+        });
+
+        let reloaded = null;
+        if (typeof loadAccountState === "function") {
+          reloaded = await loadAccountState({ source, network, attempt, reason: "ambiguous_check" });
+          if (reloaded) {
+            reloaded = { ...reloaded, sequenceBigInt: normalizeSequenceBigInt(reloaded) };
+          }
+        }
+        const reloadedSeq = reloaded ? reloaded.sequenceBigInt : null;
+        const sequenceAdvanced =
+          previousSequence !== null && reloadedSeq !== null && reloadedSeq > previousSequence;
+
+        // We can only treat an ambiguous submission as a confirmed sequence conflict if:
+        // 1. We know our transaction hash AND checked that it is NOT_FOUND (not SUCCESS/FAILED/PENDING), AND
+        // 2. The account sequence has strictly advanced (proving another concurrent tx consumed the sequence).
+        const provenDisplacedByConcurrentTx =
+          sequenceAdvanced && Boolean(txHash) && typeof checkTransactionStatus === "function";
+
+        if (!provenDisplacedByConcurrentTx) {
+          throw new SequenceRecoveryError(
+            "AMBIGUOUS_SUBMISSION_OUTCOME",
+            `Submission outcome for ${operationName} is ambiguous (${conflict.reason}) and cannot be proven safe to rebuild` +
+              `${txHash ? ` (tx ${txHash})` : ""}; previous sequence=${previousSequence?.toString() ?? "unknown"}, ` +
+              `reloaded sequence=${reloadedSeq?.toString() ?? "unknown"}. Verify on-chain state before resuming.`,
+            {
+              operationName,
+              operationType,
+              attempt,
+              transactionHash: txHash,
+              previousSequence: previousSequence?.toString() ?? null,
+              reloadedSequence: reloadedSeq?.toString() ?? null,
+              conflictKind: conflict.kind,
+              cause: error,
+            },
+          );
+        }
+
+        accountState = reloaded;
+        emit("deployment.sequence-conflict.account-reloaded", {
+          attempt,
+          previousSequence: previousSequence.toString(),
+          reloadedSequence: reloadedSeq.toString(),
+          sequenceAdvanced: true,
+          reason: "ambiguous_displaced_by_concurrent_tx",
+        });
+      } else {
+        emit("deployment.sequence-conflict.detected", {
+          attempt,
+          maxAttempts: policy.maxAttempts,
+          conflictKind: conflict.kind,
+          previousSequence: previousSequence?.toString() ?? null,
+          transactionHash: txHash,
+          reason: conflict.reason,
+        });
+      }
+
+      if (!isOperationSafeForSequenceRetry(operationType)) {
+        throw new SequenceRecoveryError(
+          "UNSAFE_SEQUENCE_RETRY",
+          `Operation ${operationName} (type "${operationType ?? "unknown"}") is not proven safe to rebuild after sequence conflict (${conflict.kind}); aborting without retry.`,
+          {
+            operationName,
+            operationType,
+            attempt,
+            conflictKind: conflict.kind,
+            transactionHash: txHash,
+            cause: error,
+          },
+        );
+      }
+
+      if (attempt >= policy.maxAttempts) {
+        emit("deployment.sequence-conflict.exhausted", {
+          attempts: attempt,
+          maxAttempts: policy.maxAttempts,
+          conflictKind: conflict.kind,
+          lastSequence: accountState?.sequence ?? null,
+        });
+        throw new SequenceRecoveryError(
+          "SEQUENCE_CONFLICT_EXHAUSTED",
+          `Sequence conflict recovery for ${operationName} exhausted after ${attempt} attempt(s) (${conflict.kind}). ` +
+            `Check for concurrent transactions using the same source account and re-run with --resume.`,
+          {
+            operationName,
+            operationType,
+            attempts: attempt,
+            conflictKind: conflict.kind,
+            previousSequence: previousSequence?.toString() ?? null,
+            reloadedSequence: accountState?.sequence ?? null,
+            transactionHash: txHash,
+            cause: error,
+          },
+        );
+      }
+
+      if (!conflict.isAmbiguous && typeof loadAccountState === "function") {
+        const reloaded = await loadAccountState({
+          source,
+          network,
+          attempt,
+          reason: conflict.kind,
+        });
+        const reloadedSeq = normalizeSequenceBigInt(reloaded);
+        accountState = { ...reloaded, sequenceBigInt: reloadedSeq };
+        emit("deployment.sequence-conflict.account-reloaded", {
+          attempt,
+          previousSequence: previousSequence?.toString() ?? null,
+          reloadedSequence: reloadedSeq.toString(),
+          sequenceAdvanced: previousSequence !== null ? reloadedSeq > previousSequence : null,
+        });
+      }
+
+      const rawDelay = Math.round(
+        policy.initialDelayMs * Math.pow(policy.backoffFactor, attempt - 1),
+      );
+      const delayMs = Math.min(policy.maxDelayMs, rawDelay);
+      emit("deployment.sequence-conflict.rebuilding", {
+        attempt,
+        nextAttempt: attempt + 1,
+        maxAttempts: policy.maxAttempts,
+        reloadedSequence: accountState?.sequence ?? null,
+        delayMs,
+      });
+      if (delayMs > 0) {
+        await sleep(delayMs);
+      }
+    }
+  }
+
+  throw new SequenceRecoveryError(
+    "SEQUENCE_CONFLICT_EXHAUSTED",
+    `Sequence conflict recovery for ${operationName} exhausted.`,
+    { operationName, operationType, attempts: policy.maxAttempts },
+  );
+}
+
 export function hasFlag(flag) {
   return process.argv.includes(flag);
 }
@@ -902,16 +1511,26 @@ export function runStellarTransaction(
     ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
   });
   const stderr = result.stderr ?? "";
+  const transactionHash =
+    [...stderr.matchAll(/(?:Transaction hash is|Signing transaction:) ([a-f0-9]{64})/g)].pop()?.[1] ?? null;
   if (result.status !== 0 || result.error) {
-    throw new Error(
-      `stellar ${args[0]} ${args[1] ?? ""} failed: ${sanitizeCliOutput(stderr || result.error?.message || "", redact)}`,
+    const sanitizedStderr = sanitizeCliOutput(stderr || result.error?.message || "", redact);
+    const error = new Error(
+      `stellar ${args[0]} ${args[1] ?? ""} failed: ${sanitizedStderr}`,
     );
+    error.status = result.status ?? 1;
+    error.stderr = sanitizedStderr;
+    error.transactionHash = transactionHash;
+    if (result.error?.code) {
+      error.code = result.error.code;
+    }
+    error.sequenceConflict = classifySequenceConflict(error);
+    throw error;
   }
   return {
     stdout: (result.stdout ?? "").trim(),
     // Stellar CLI 28 logs `Signing transaction: <hash>`; some paths also log `Transaction hash is <hash>`.
-    transactionHash:
-      [...stderr.matchAll(/(?:Transaction hash is|Signing transaction:) ([a-f0-9]{64})/g)].pop()?.[1] ?? null,
+    transactionHash,
     skipped: /Skipping install because wasm already installed/.test(stderr),
   };
 }

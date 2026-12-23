@@ -8,24 +8,28 @@ import {
   receiptsDirectory,
   recordReceipt,
   requireTestnet,
+  rpcCall,
+  verifyTestnetNetwork,
   writeReceipt,
 } from "../lib/network-receipts.mjs";
 import { buildSimulateAndSubmit } from "../lib/soroban-transactions.mjs";
 import {
   checkLedgerFreshness,
   createDeploymentPlan,
+  expectedWasmHashes,
   formatPreflightReport,
   runPreflight,
-  expectedWasmHashes,
   verifyExpectedArtifacts,
   writeDeploymentPlan,
 } from "../lib/deployment-preflight.mjs";
 import {
   buildContracts,
   deployUploadedContract,
+  executeWithSequenceRecovery,
   getContractWasmHash,
   hasFlag,
   invokeContractTransaction,
+  loadAccountSequenceState,
   publicKey,
   repoRoot,
   runStellar,
@@ -35,8 +39,10 @@ import {
 } from "../lib/stellar-cli.mjs";
 
 const dryRun = hasFlag("--dry-run");
+const resume = hasFlag("--resume");
 const manifestPath = join(repoRoot, "deployments", "testnet.json");
 const planPath = join(repoRoot, "deployments", "testnet-plan.json");
+const journalPath = resolveJournalPath();
 
 const available = [
   {
@@ -75,21 +81,31 @@ if (!dryRun) {
 
 buildContracts({ dryRun });
 const plannedContracts = dryRun
-  ? selected.map((contract) => ({ ...contract, artifactSha256: reviewedHashes[contract.name], hashSource: "LUMENBAZAAR_EXPECTED_WASM_HASHES" }))
+  ? selected.map((contract) => ({
+      ...contract,
+      artifactSha256: reviewedHashes[contract.name],
+      hashSource: "LUMENBAZAAR_EXPECTED_WASM_HASHES",
+    }))
   : verifyExpectedArtifacts(selected, reviewedHashes, repoRoot);
 for (const contract of plannedContracts) {
-  if (!contract.artifactSha256) throw new Error(`Missing reviewed WASM hash for ${contract.name}`);
+  if (!contract.artifactSha256) {
+    throw new Error(`Missing reviewed WASM hash for ${contract.name}`);
+  }
 }
+
 const rpcUrl = process.env.LUMENBAZAAR_RPC_URL || "https://soroban-testnet.stellar.org";
-const ledgerGuard = dryRun ? {
-  primary: rpcUrl,
-  trusted: process.env.LUMENBAZAAR_TRUSTED_RPC_URL || "required-before-deployment",
-  maxLag: Number(process.env.LUMENBAZAAR_MAX_RPC_LEDGER_LAG || 2),
-} : await checkLedgerFreshness({
-  primaryUrl: rpcUrl,
-  trustedUrl: process.env.LUMENBAZAAR_TRUSTED_RPC_URL,
-  maxLag: Number(process.env.LUMENBAZAAR_MAX_RPC_LEDGER_LAG || 2),
-});
+const ledgerGuard = dryRun
+  ? {
+      primary: rpcUrl,
+      trusted: process.env.LUMENBAZAAR_TRUSTED_RPC_URL || "required-before-deployment",
+      maxLag: Number(process.env.LUMENBAZAAR_MAX_RPC_LEDGER_LAG || 2),
+    }
+  : await checkLedgerFreshness({
+      primaryUrl: rpcUrl,
+      trustedUrl: process.env.LUMENBAZAAR_TRUSTED_RPC_URL,
+      maxLag: Number(process.env.LUMENBAZAAR_MAX_RPC_LEDGER_LAG || 2),
+    });
+
 const plan = createDeploymentPlan({
   contracts: plannedContracts,
   deployer: process.env.LUMENBAZAAR_DEPLOYER_PUBLIC_KEY || "testnet-deployer",
@@ -102,66 +118,30 @@ console.log(`deployment plan ${plan.planSha256}: ${planPath}`);
 if (dryRun) process.exit(0);
 
 const source = sourceAccount("testnet-deployer");
+const deployerPublicKey = publicKey(source);
 
-const contracts = {};
-for (const contract of plannedContracts) {
-  const artifactSha256 = contract.artifactSha256;
-  const interfaceJson = runStellar(
-    ["contract", "info", "interface", "--wasm", contract.wasm, "--output", "json"],
-    { capture: true, dryRun },
-  );
-  const upload = uploadContract({ ...contract, source, dryRun });
-  if (upload.skipped) {
-    // The CLI skips WASM that another account already installed. Public evidence needs an upload
-    // signed by this deployer, so submit the install transaction explicitly.
-    const receipt = await buildSimulateAndSubmit(
-      ["contract", "upload", "--wasm", contract.wasm, "--source-account", source, "--network", "testnet", "--build-only"],
-      source,
-    );
-    if (receipt.status !== "SUCCESS") {
-      throw new Error(`Explicit upload of ${contract.name} failed on ledger.`);
-    }
-    upload.transactionHash = receipt.transactionHash;
-    upload.wasmHash = artifactSha256;
-    console.log(`${contract.name}: WASM was already installed; recorded an explicit upload by the deployer`);
+const checkTransactionStatus = async (hash) => {
+  try {
+    return await rpcCall("getTransaction", { hash });
+  } catch {
+    return { status: "NOT_FOUND" };
   }
-  if (!dryRun && upload.wasmHash !== artifactSha256) {
-    throw new Error(`Uploaded WASM hash for ${contract.name} differs from the local artifact.`);
-  }
-  const deployed = deployUploadedContract({ ...contract, wasmHash: upload.wasmHash, source, dryRun });
+};
 
-  const entry = {
-    name: contract.name,
-    alias: contract.alias,
-    network: "testnet",
-    deploymentPlanSha256: plan.planSha256,
-    ledgerGuard,
-    wasm: contract.wasm,
-    contractId: deployed.contractId,
-    artifactSha256,
-    wasmHash: upload.wasmHash,
-    interfaceSha256: dryRun ? "dry-run" : sha256(interfaceJson),
-    upload: { transactionHash: upload.transactionHash, wasmHash: upload.wasmHash },
-    deploy: { transactionHash: deployed.transactionHash },
-  };
-  if (!dryRun) {
-    await recordReceipt(upload.transactionHash);
-    await recordReceipt(deployed.transactionHash);
-    if (contract.name === "test-token") {
-      entry.asset = readAssetMetadata(deployed.contractId);
-    }
-  }
-  contracts[contract.name] = entry;
-  console.log(`deployed ${contract.name}: ${deployed.contractId}`);
-}
+const loadDeployerAccountState = () =>
+  loadAccountSequenceState({ accountId: deployerPublicKey });
 
-// A deployment run starts a new local manifest so evidence from older runs cannot be mixed in.
-writeManifest(
+await runResumableDeployment({
+  selected: plannedContracts,
+  resume,
+  dryRun: false,
+  network: "testnet",
+  journalPath,
   manifestPath,
-  sourceCommit: dryRun ? "dry-run" : git(["rev-parse", "HEAD"]),
-  deployer: dryRun ? source : publicKey(source),
-  toolchain: dryRun ? {} : toolchainVersions(),
-  readArtifactSha256: (contract) => sha256(readFileSync(join(repoRoot, contract.wasm))),
+  sourceCommit: git(["rev-parse", "HEAD"]),
+  deployer: deployerPublicKey,
+  toolchain: toolchainVersions(),
+  readArtifactSha256: (contract) => contract.artifactSha256 ?? sha256(readFileSync(join(repoRoot, contract.wasm))),
   readInterfaceSha256: (contract) => {
     const interfaceJson = runStellar(
       ["contract", "info", "interface", "--wasm", contract.wasm, "--output", "json"],
@@ -170,37 +150,89 @@ writeManifest(
     return sha256(interfaceJson);
   },
   uploadContract: async (contract, { artifactSha256, dryRun: isDryRun }) => {
-    const upload = uploadContract({ ...contract, source, dryRun: isDryRun });
-    if (!isDryRun && upload.skipped) {
-      // The CLI skips WASM that another account already installed. Public evidence needs an upload
-      // signed by this deployer, so submit the install transaction explicitly.
-      const receipt = await buildSimulateAndSubmit(
-        [
-          "contract",
-          "upload",
-          "--wasm",
-          contract.wasm,
-          "--source-account",
-          source,
-          "--network",
-          "testnet",
-          "--build-only",
-        ],
-        source,
-      );
-      if (receipt.status !== "SUCCESS") {
-        throw new Error(`Explicit upload of ${contract.name} failed on ledger.`);
-      }
-      upload.transactionHash = receipt.transactionHash;
-      upload.wasmHash = artifactSha256;
+    if (isDryRun) {
+      return uploadContract({ ...contract, source, dryRun: true });
+    }
+    const recovery = await executeWithSequenceRecovery({
+      operationName: `upload:${contract.name}`,
+      operationType: "upload-wasm",
+      sourceAccount: source,
+      network: "testnet",
+      redact: [source],
+      loadAccountState: loadDeployerAccountState,
+      checkTransactionStatus,
+      buildAndSubmit: async () => {
+        const upload = uploadContract({ ...contract, source, dryRun: false });
+        if (upload.skipped) {
+          // The CLI skips WASM that another account already installed. Public evidence needs an upload
+          // signed by this deployer, so submit the install transaction explicitly.
+          const receipt = await buildSimulateAndSubmit(
+            [
+              "contract",
+              "upload",
+              "--wasm",
+              contract.wasm,
+              "--source-account",
+              source,
+              "--network",
+              "testnet",
+              "--build-only",
+            ],
+            source,
+            {
+              operationName: `upload:${contract.name}:explicit`,
+              operationType: "upload-wasm",
+              accountId: deployerPublicKey,
+            },
+          );
+          if (receipt.status !== "SUCCESS") {
+            throw new Error(`Explicit upload of ${contract.name} failed on ledger.`);
+          }
+          upload.transactionHash = receipt.transactionHash;
+          upload.wasmHash = artifactSha256;
+          console.log(
+            `${contract.name}: WASM was already installed; recorded an explicit upload by the deployer`,
+          );
+        }
+        return upload;
+      },
+    });
+    if (recovery.recovered) {
       console.log(
-        `${contract.name}: WASM was already installed; recorded an explicit upload by the deployer`,
+        `${contract.name}: recovered upload after sequence conflict in ${recovery.attempts} attempt(s)`,
       );
     }
-    return upload;
+    if (recovery.alreadyCompleted) {
+      return {
+        wasmHash: artifactSha256,
+        transactionHash: recovery.result.transactionHash,
+        skipped: false,
+      };
+    }
+    return recovery.result;
   },
-  deployContract: async (contract, { wasmHash, dryRun: isDryRun }) =>
-    deployUploadedContract({ ...contract, wasmHash, source, dryRun: isDryRun }),
+  deployContract: async (contract, { wasmHash, dryRun: isDryRun }) => {
+    if (isDryRun) {
+      return deployUploadedContract({ ...contract, wasmHash, source, dryRun: true });
+    }
+    const recovery = await executeWithSequenceRecovery({
+      operationName: `deploy:${contract.name}`,
+      operationType: "deploy-contract",
+      sourceAccount: source,
+      network: "testnet",
+      redact: [source, contract.alias],
+      loadAccountState: loadDeployerAccountState,
+      checkTransactionStatus,
+      buildAndSubmit: async () =>
+        deployUploadedContract({ ...contract, wasmHash, source, dryRun: false }),
+    });
+    if (recovery.recovered) {
+      console.log(
+        `${contract.name}: recovered deploy after sequence conflict in ${recovery.attempts} attempt(s)`,
+      );
+    }
+    return recovery.result;
+  },
   recordReceipt: async (transactionHash) => recordReceipt(transactionHash),
   verifyReceipt: async (transactionHash) => {
     const localPath = join(receiptsDirectory, `${transactionHash}.json`);
@@ -214,7 +246,24 @@ writeManifest(
   verifyContractWasmHash: async (contractId) =>
     getContractWasmHash({ contractId, network: "testnet" }),
   readAssetMetadata: async (contractId) => readAssetMetadata(contractId),
-  writeManifest,
+  writeManifest: (targetPath, manifest, options) => {
+    const enrichedContracts = {};
+    for (const [name, entry] of Object.entries(manifest.contracts || {})) {
+      enrichedContracts[name] = {
+        ...entry,
+        deploymentPlanSha256: plan.planSha256,
+        ledgerGuard,
+      };
+    }
+    return writeManifest(
+      targetPath,
+      {
+        ...manifest,
+        contracts: enrichedContracts,
+      },
+      options,
+    );
+  },
 });
 
 function resolveJournalPath() {
