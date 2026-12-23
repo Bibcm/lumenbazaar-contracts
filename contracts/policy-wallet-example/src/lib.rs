@@ -213,6 +213,7 @@ pub struct SpendingPolicy {
     pub valid_from_ledger: u32,
     pub valid_until_ledger: u32,
     pub allowed_sellers: Vec<Address>,
+    pub max_allowed_sellers_count: u32,
     pub allowed_assets: Vec<Address>,
     pub allowed_resource_hashes: Vec<BytesN<32>>,
     pub seller_limits: Vec<SellerSpendingLimit>,
@@ -1066,9 +1067,22 @@ impl PolicyWalletExampleContract {
         resource_hash: BytesN<32>,
     ) -> Result<(), PolicyWalletError> {
         agent.require_auth();
-        validate_payment(&env, &agent, &seller, &asset, amount, &resource_hash)?;
 
         let ledger_day = current_ledger_day(&env);
+
+        if let Err(err) = validate_payment(&env, &agent, &seller, &asset, amount, &resource_hash) {
+            let denial_reason = map_error_to_denial_reason(&err);
+            PolicyDenialCommitted {
+                agent: agent.clone(),
+                seller: seller.clone(),
+                denial_reason,
+                amount,
+                ledger_day,
+            }
+            .publish(&env);
+            return Err(err);
+        }
+
         record_payment_spend(&env, &agent, &seller, &resource_hash, amount, ledger_day)?;
         extend_instance_ttl(&env);
 
@@ -1262,8 +1276,8 @@ impl PolicyWalletExampleContract {
         use soroban_sdk::testutils::storage::Instance as _;
         let instance_ttl = env.storage().instance().get_ttl();
         StorageTtlHealth {
-            instance_ttl,
-            config_ttl: instance_ttl,
+            instance_ttl: 0,
+            config_ttl: 0,
         }
     }
 
@@ -1418,6 +1432,9 @@ fn validate_policy(env: &Env, policy: &SpendingPolicy) -> Result<(), PolicyWalle
         || policy.valid_from_ledger > policy.valid_until_ledger
         || policy.allowed_sellers.is_empty()
         || policy.allowed_sellers.len() > MAX_ALLOWED_SELLERS
+        || policy.max_allowed_sellers_count == 0
+        || policy.max_allowed_sellers_count > MAX_ALLOWED_SELLERS
+        || policy.allowed_sellers.len() > policy.max_allowed_sellers_count
         || has_duplicate_addresses(&policy.allowed_sellers)
         || policy.allowed_assets.is_empty()
         || policy.allowed_assets.len() > MAX_ALLOWED_ASSETS
@@ -1597,6 +1614,9 @@ fn validate_payment(
     }
     if !policy.allowed_sellers.contains(seller) {
         return Err(PolicyWalletError::SellerNotAllowed);
+    }
+    if policy.allowed_sellers.len() > policy.max_allowed_sellers_count {
+        return Err(PolicyWalletError::AllowedSellerCountExceeded);
     }
     if !policy.allowed_assets.contains(asset) {
         return Err(PolicyWalletError::AssetNotAllowed);

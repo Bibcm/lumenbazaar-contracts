@@ -218,6 +218,7 @@ fn build_policy(env: &Env, actors: &Actors, spec: &PolicySpec) -> SpendingPolicy
         valid_from_ledger: spec.valid_from,
         valid_until_ledger: spec.valid_until,
         allowed_sellers: sellers,
+        max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
         allowed_assets: assets,
         allowed_resource_hashes: resources,
         seller_limits,

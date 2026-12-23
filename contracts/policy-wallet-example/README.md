@@ -14,7 +14,7 @@ Spending policies are keyed by agent address and can restrict:
 - Maximum amount per payment.
 - Maximum total amount per ledger-day bucket.
 - Maximum number of successful authorizations per ledger-day bucket (`max_authorizations_per_day`).
-- Allowed sellers (maximum 16 unique entries, with optional per-seller payment and daily ceilings).
+- Allowed sellers (maximum 16 unique entries, with optional per-seller payment and daily ceilings). `max_allowed_sellers_count` caps the configured allowlist size per policy (bounded by `MAX_ALLOWED_SELLERS` = 16).
 - Allowed assets (maximum 16 unique entries).
 - Allowed resource hashes (maximum 16 unique entries, with optional per-resource payment and daily ceilings).
 - Validity window by ledger sequence (`valid_from_ledger` to `valid_until_ledger`, inclusive).
@@ -44,6 +44,10 @@ Each policy carries a monotonic `revision`. `set_policy(policy, expected_revisio
 `get_agent_policies(agent, cursor, limit)` provides deterministic cursor pagination over policy identifiers assigned to an agent. The stored index length is bounded by `MAX_STORED_AGENT_POLICIES` (32) and the page size is bounded by `MAX_POLICY_PAGE_SIZE` (10). Revocation clears the agent's index, and querying policies for one agent cannot expose identifiers for another.
 
 `get_allowed_sellers(agent, cursor, limit)` provides deterministic cursor pagination over configured seller addresses for an agent's policy. Page size is bounded by `MAX_POLICY_PAGE_SIZE` (10), oversized pages and invalid cursors are rejected, and ordering matches the configured duplicate-free allowlist.
+
+## Denial Event Schema
+
+`authorize_payment` publishes `PolicyDenialCommitted` (agent, seller, denial_reason, amount, ledger_day) on every rejected payment. The denial reason is one of `PolicyDenialReason`: `PolicyNotFound`, `PolicyRevoked`, `PolicyNotActive`, `PolicyExpired`, `InvalidAmount`, `AmountExceedsPaymentCap`, `SellerNotAllowed`, `AssetNotAllowed`, `ResourceHashNotAllowed`, `AuthorizationLimitExceeded`, `AmountExceedsDailyCap`, or `AllowedSellerCountExceeded`. `preview_payment` returns the same typed `PolicyDenialReason` without mutating state or emitting events. Successful authorizations publish `PolicyDecisionCommitted`, never `PolicyDenialCommitted`.
 
 When a cap reduction and a session-creation authorization land in the same ledger sequence, each executes against the policy revision visible in its transaction order; preserved daily-spend counters block any post-reduction spend above the tightened ceiling. See [Same-Ledger Cap-Reduction and Session-Creation Ordering Semantics](docs/policy-examples.md#same-ledger-cap-reduction-and-session-creation-ordering-semantics).
 

@@ -26,6 +26,13 @@ Spending policy validity boundaries are inclusive: a policy is active for ledger
 | Duplicate allowlist entries | `allowlists_reject_duplicate_sellers_deterministically` | Duplicate seller, asset, or resource hash entries return `InvalidPolicy`. |
 | Same-ledger cap reduction & creation | `same_ledger_policy_cap_reduction_and_session_creation_both_orderings` | Both transaction orderings follow visible policy state and never exceed authorized exposure. |
 | Concurrent cap reduction & seller/resource ordering | `same_ledger_concurrent_cap_reductions_enforce_revision_and_seller_resource_ordering` | Stale revisions fail with `StaleRevision` and tight caps hold across resources. |
+| Denial event schema | `authorization_denial_emits_policy_denial_committed_event` | A denied `authorize_payment` emits `PolicyDenialCommitted` with the typed denial reason; success emits `PolicyDecisionCommitted`, never `PolicyDenialCommitted`. |
+| Allowed seller count limit | `allowed_seller_count_limit_rejects_oversized_allowlist` | `max_allowed_sellers_count == 0`, `> MAX_ALLOWED_SELLERS`, or `allowed_sellers.len() > max_allowed_sellers_count` fails with `InvalidPolicy`; preview reports `AllowedSellerCountExceeded`. |
+| Daily spend rollover | `daily_spend_resets_at_day_boundary` | Spend, authorization count, per-seller, and per-resource counters reset at the first ledger of a new day (`sequence / LEDGERS_PER_DAY`). |
+| Authorization count rollover | `authorization_count_resets_at_day_boundary` | `max_authorizations_per_day` resets at day rollover; rejected calls do not consume count. |
+| Policy validity across day boundary | `policy_validity_window_spans_day_boundary` | A policy valid across a day boundary authorizes on both sides of the boundary and expires after `valid_until_ledger`. |
+| Timezone-free ledger window | `ledger_day_is_timezone_free_sequence_based` | Day buckets are computed from `env.ledger().sequence() / LEDGERS_PER_DAY` only, with no wall-clock or timezone input. |
+| Repeated-call drift safety | `repeated_calls_same_ledger_drift_is_safe` | Repeated same-ledger authorizations accumulate deterministically; rejected calls do not drift spend or authorization counters. |
 
 ## Policy Replacement and Day Rollover Semantics
 

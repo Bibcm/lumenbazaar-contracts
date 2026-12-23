@@ -59,6 +59,7 @@ fn make_policy(
         valid_from_ledger: 0,
         valid_until_ledger,
         allowed_sellers: vec![env, seller.clone()],
+        max_allowed_sellers_count: MAX_ALLOWED_SELLERS,
         allowed_assets: vec![env, asset.clone()],
         allowed_resource_hashes: vec![env, resource_hash.clone()],
         seller_limits: vec![env],
