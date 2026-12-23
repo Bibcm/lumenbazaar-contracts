@@ -551,3 +551,84 @@ pub struct TerminalReasonRecord {
     pub finalized_ledger: Option<u32>,
     pub reason_code: u32,
 }
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UsageReceiptSizePolicy {
+    pub response_version: u32,
+    pub max_size_bytes: u32,
+    pub min_size_bytes: u32,
+    pub max_allowed_size_bytes: u32,
+    pub updated_at_ledger: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UsageReceiptSchemaStatus {
+    Supported,
+    Deprecated,
+    Retired,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UsageReceiptSchemaEntry {
+    pub schema_version: u32,
+    pub status: UsageReceiptSchemaStatus,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EvidenceRetentionPolicy {
+    pub response_version: u32,
+    pub retention_ledgers: u32,
+    pub minimum_retention_ledgers: u32,
+    pub maximum_retention_ledgers: u32,
+    pub updated_at_ledger: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CancellationEvidence {
+    pub session_id: BytesN<32>,
+    pub status: SessionStatus,
+    pub finalized_ledger: u32,
+    pub usage_hash: Option<BytesN<32>>,
+    pub digest: BytesN<32>,
+    pub retention_expires_at_ledger: u32,
+    pub evidence_version: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettlementEvidence {
+    pub session_id: BytesN<32>,
+    pub status: SessionStatus,
+    pub finalized_ledger: u32,
+    pub usage_hash: BytesN<32>,
+    pub digest: BytesN<32>,
+    pub retention_expires_at_ledger: u32,
+    pub evidence_version: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UsageReceiptRecord {
+    pub session_id: BytesN<32>,
+    pub schema_version: u32,
+    pub size_bytes: u32,
+    pub receipt_digest: BytesN<32>,
+    pub finalized_ledger: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UsageReceiptEvidence {
+    pub session_id: BytesN<32>,
+    pub schema_version: u32,
+    pub size_bytes: u32,
+    pub receipt_digest: BytesN<32>,
+    pub usage_hash: BytesN<32>,
+    pub finalized_ledger: u32,
+    pub evidence_version: u32,
+}

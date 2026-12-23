@@ -26,7 +26,7 @@ pub use types::{
     BuyerCancellationCapability, SellerSettlementCapability,
 };
 
-use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
+use soroban_sdk::{contract, contractimpl, token, Address, Bytes, BytesN, Env, Vec};
 
 #[contract]
 pub struct UptoSessionContract;
@@ -36,6 +36,10 @@ pub const CONFIGURATION_RESPONSE_VERSION: u32 = 2;
 pub const RECOVERABILITY_RESPONSE_VERSION: u32 = 1;
 pub const COMMITMENT_DOMAIN_METADATA_RESPONSE_VERSION: u32 = 1;
 pub const RECEIPT_SCHEMA_VERSION: u32 = 1;
+pub const USAGE_RECEIPT_SIZE_POLICY_RESPONSE_VERSION: u32 = 1;
+pub const EVIDENCE_RETENTION_POLICY_RESPONSE_VERSION: u32 = 1;
+pub const USAGE_RECEIPT_EVIDENCE_VERSION: u32 = 1;
+pub const MAX_USAGE_RECEIPT_SCHEMA_VERSIONS: u32 = 16;
 pub const ASSET_POLICY_RESPONSE_VERSION: u32 = 1;
 pub const MAX_SUPPORTED_ASSETS: u32 = 16;
 pub const MAX_RECOVERY_BATCH_SIZE: u32 = 8;
@@ -1228,6 +1232,67 @@ impl UptoSessionContract {
         actual_amount: i128,
         usage_hash: BytesN<32>,
     ) -> Result<(), ContractError> {
+        Self::validate_usage_receipt_schema_version(&env, RECEIPT_SCHEMA_VERSION)?;
+        Self::settle_with_usage_receipt_impl(
+            &env,
+            &session_id,
+            actual_amount,
+            &usage_hash,
+            RECEIPT_SCHEMA_VERSION,
+            None,
+        )
+    }
+
+    pub fn settle_with_usage_receipt(
+        env: Env,
+        session_id: BytesN<32>,
+        actual_amount: i128,
+        usage_hash: BytesN<32>,
+        schema_version: u32,
+        receipt: Bytes,
+    ) -> Result<(), ContractError> {
+        Self::settle_with_usage_receipt_impl(
+            &env,
+            &session_id,
+            actual_amount,
+            &usage_hash,
+            schema_version,
+            Some(&receipt),
+        )
+    }
+
+    pub fn settle_with_receipt(
+        env: Env,
+        session_id: BytesN<32>,
+        actual_amount: i128,
+        usage_hash: BytesN<32>,
+        receipt: Bytes,
+    ) -> Result<(), ContractError> {
+        Self::settle_with_usage_receipt(
+            env,
+            session_id,
+            actual_amount,
+            usage_hash,
+            RECEIPT_SCHEMA_VERSION,
+            receipt,
+        )
+    }
+
+    fn settle_with_usage_receipt_impl(
+        env: &Env,
+        session_id: &BytesN<32>,
+        actual_amount: i128,
+        usage_hash: &BytesN<32>,
+        schema_version: u32,
+        receipt: Option<&Bytes>,
+    ) -> Result<(), ContractError> {
+        if let Some(receipt) = receipt {
+            validation::validate_usage_receipt_size(receipt.len())?;
+            if receipt.len() > usage_receipt_size_policy(env).max_size_bytes {
+                return Err(ContractError::UsageReceiptTooLarge);
+            }
+            Self::validate_usage_receipt_schema_version(env, schema_version)?;
+        }
         let mut session =
             storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
 
@@ -1243,7 +1308,7 @@ impl UptoSessionContract {
             validation::SUPPORTED_USAGE_SCHEME_VERSION,
             validation::SUPPORTED_USAGE_SCHEME_VERSION,
         )?;
-        validation::validate_usage_receipt(&env, &session, actual_amount, &usage_hash)?;
+        validation::validate_usage_receipt(&env, &session, actual_amount, usage_hash)?;
         session.seller.require_auth();
         let escrowed_amount = session.escrowed_amount;
         let contract = env.current_contract_address();
@@ -1298,7 +1363,7 @@ impl UptoSessionContract {
         let event_sequence = storage::take_next_session_event_sequence(&env, &session_id)?;
         events::publish_session_settled(
             &env,
-            &session_id,
+            session_id,
             &session.seller,
             &session.asset,
             actual_amount,
@@ -1306,6 +1371,28 @@ impl UptoSessionContract {
             &usage_hash,
             event_sequence,
         );
+        if let Some(receipt) = receipt {
+            let receipt_digest =
+                ids::usage_receipt_digest(&env, session_id, usage_hash, schema_version, receipt);
+            storage::write_usage_receipt_record(
+                &env,
+                session_id,
+                &UsageReceiptRecord {
+                    session_id: (*session_id).clone(),
+                    schema_version,
+                    size_bytes: receipt.len(),
+                    receipt_digest: receipt_digest.clone(),
+                    finalized_ledger: env.ledger().sequence(),
+                },
+            );
+            events::publish_usage_receipt_recorded(
+                &env,
+                session_id,
+                schema_version,
+                receipt.len(),
+                &receipt_digest,
+            );
+        }
 
         Ok(())
     }
@@ -2244,7 +2331,8 @@ impl UptoSessionContract {
         env: Env,
         session_id: BytesN<32>,
     ) -> Result<TerminalReasonRecord, ContractError> {
-        let session = storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
+        let session =
+            storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
         let reason_code = match session.status {
             SessionStatus::Settled => 1,
             SessionStatus::Cancelled => 2,
@@ -2273,6 +2361,331 @@ impl UptoSessionContract {
         (validation::RESOURCE_HASH_LENGTH, validation::RESOURCE_HASH_LENGTH)
     }
 
+    fn usage_receipt_size_policy(env: &Env) -> UsageReceiptSizePolicy {
+        storage::read_usage_receipt_size_policy(env).unwrap_or(UsageReceiptSizePolicy {
+            response_version: USAGE_RECEIPT_SIZE_POLICY_RESPONSE_VERSION,
+            max_size_bytes: validation::DEFAULT_USAGE_RECEIPT_SIZE_BYTES,
+            min_size_bytes: validation::MIN_USAGE_RECEIPT_SIZE_BYTES,
+            max_allowed_size_bytes: validation::MAX_USAGE_RECEIPT_SIZE_BYTES,
+            updated_at_ledger: 0,
+        })
+    }
+
+    fn usage_receipt_schema_registry(env: &Env) -> Vec<UsageReceiptSchemaEntry> {
+        storage::read_usage_receipt_schema_registry(env).unwrap_or_else(|| {
+            let mut registry = Vec::new(env);
+            registry.push_back(UsageReceiptSchemaEntry {
+                schema_version: RECEIPT_SCHEMA_VERSION,
+                status: UsageReceiptSchemaStatus::Supported,
+            });
+            registry
+        })
+    }
+
+    fn cancellation_retention_policy(env: &Env) -> EvidenceRetentionPolicy {
+        storage::read_cancellation_retention_policy(env).unwrap_or(EvidenceRetentionPolicy {
+            response_version: EVIDENCE_RETENTION_POLICY_RESPONSE_VERSION,
+            retention_ledgers: validation::DEFAULT_EVIDENCE_RETENTION_LEDGERS,
+            minimum_retention_ledgers: 1,
+            maximum_retention_ledgers: validation::MAX_EVIDENCE_RETENTION_LEDGERS,
+            updated_at_ledger: 0,
+        })
+    }
+
+    fn settlement_retention_policy(env: &Env) -> EvidenceRetentionPolicy {
+        storage::read_settlement_retention_policy(env).unwrap_or(EvidenceRetentionPolicy {
+            response_version: EVIDENCE_RETENTION_POLICY_RESPONSE_VERSION,
+            retention_ledgers: validation::DEFAULT_EVIDENCE_RETENTION_LEDGERS,
+            minimum_retention_ledgers: 1,
+            maximum_retention_ledgers: validation::MAX_EVIDENCE_RETENTION_LEDGERS,
+            updated_at_ledger: 0,
+        })
+    }
+
+    fn retention_expiry(finalized_ledger: u32, retention_ledgers: u32) -> u32 {
+        finalized_ledger.saturating_add(retention_ledgers)
+    }
+
+    pub fn set_max_usage_receipt_size(env: Env, max_size_bytes: u32) -> Result<(), ContractError> {
+        let admin = require_admin(&env)?;
+        validation::validate_usage_receipt_size_policy(max_size_bytes)?;
+        let previous_max_size_bytes = usage_receipt_size_policy(&env).max_size_bytes;
+        let policy = UsageReceiptSizePolicy {
+            response_version: USAGE_RECEIPT_SIZE_POLICY_RESPONSE_VERSION,
+            max_size_bytes,
+            min_size_bytes: validation::MIN_USAGE_RECEIPT_SIZE_BYTES,
+            max_allowed_size_bytes: validation::MAX_USAGE_RECEIPT_SIZE_BYTES,
+            updated_at_ledger: env.ledger().sequence(),
+        };
+        storage::write_usage_receipt_size_policy(&env, &policy);
+        storage::extend_instance_ttl(&env);
+        events::publish_usage_receipt_size_updated(
+            &env,
+            &admin,
+            previous_max_size_bytes,
+            max_size_bytes,
+        );
+        Ok(())
+    }
+
+    pub fn get_max_usage_receipt_size(env: Env) -> u32 {
+        usage_receipt_size_policy(&env).max_size_bytes
+    }
+
+    pub fn get_usage_receipt_size_policy(env: Env) -> UsageReceiptSizePolicy {
+        usage_receipt_size_policy(&env)
+    }
+
+    pub fn register_usage_receipt_schema_version(
+        env: Env,
+        schema_version: u32,
+        status: UsageReceiptSchemaStatus,
+    ) -> Result<(), ContractError> {
+        let admin = require_admin(&env)?;
+        if schema_version == 0 {
+            return Err(ContractError::InvalidUsageReceipt);
+        }
+        let mut registry = usage_receipt_schema_registry(&env);
+        if let Some(index) = (0..registry.len()).find(|index| {
+            registry.get(*index).map(|entry| entry.schema_version) == Some(schema_version)
+        }) {
+            registry.set(
+                index,
+                UsageReceiptSchemaEntry {
+                    schema_version,
+                    status,
+                },
+            );
+        } else {
+            if registry.len() >= MAX_USAGE_RECEIPT_SCHEMA_VERSIONS {
+                return Err(ContractError::InvalidRetentionPolicy);
+            }
+            registry.push_back(UsageReceiptSchemaEntry {
+                schema_version,
+                status,
+            });
+        }
+        storage::write_usage_receipt_schema_registry(&env, &registry);
+        storage::extend_instance_ttl(&env);
+        events::publish_usage_receipt_schema_registered(&env, schema_version, status, &admin);
+        Ok(())
+    }
+
+    pub fn get_usage_receipt_schema_registry(env: Env) -> Vec<UsageReceiptSchemaEntry> {
+        usage_receipt_schema_registry(&env)
+    }
+
+    pub fn get_usage_receipt_schema_versions(env: Env) -> Vec<u32> {
+        let mut versions = Vec::new(&env);
+        for entry in usage_receipt_schema_registry(&env).iter() {
+            if matches!(entry.status, UsageReceiptSchemaStatus::Supported) {
+                versions.push_back(entry.schema_version);
+            }
+        }
+        versions
+    }
+
+    pub fn is_usage_receipt_schema_version_supported(env: Env, schema_version: u32) -> bool {
+        usage_receipt_schema_registry(&env).iter().any(|entry| {
+            entry.schema_version == schema_version
+                && matches!(entry.status, UsageReceiptSchemaStatus::Supported)
+        })
+    }
+
+    fn validate_usage_receipt_schema_version(
+        env: &Env,
+        schema_version: u32,
+    ) -> Result<(), ContractError> {
+        let supported = usage_receipt_schema_registry(env).iter().any(|entry| {
+            entry.schema_version == schema_version
+                && matches!(entry.status, UsageReceiptSchemaStatus::Supported)
+        });
+        if supported {
+            Ok(())
+        } else {
+            Err(ContractError::UsageReceiptSchemaNotSupported)
+        }
+    }
+
+    pub fn get_cancellation_evidence_retention_policy(env: Env) -> EvidenceRetentionPolicy {
+        cancellation_retention_policy(&env)
+    }
+
+    pub fn set_cancellation_evidence_retention_policy(
+        env: Env,
+        retention_ledgers: u32,
+    ) -> Result<(), ContractError> {
+        let admin = require_admin(&env)?;
+        validation::validate_evidence_retention_policy(retention_ledgers)?;
+        let previous_retention_ledgers = cancellation_retention_policy(&env).retention_ledgers;
+        let policy = EvidenceRetentionPolicy {
+            response_version: EVIDENCE_RETENTION_POLICY_RESPONSE_VERSION,
+            retention_ledgers,
+            minimum_retention_ledgers: 1,
+            maximum_retention_ledgers: validation::MAX_EVIDENCE_RETENTION_LEDGERS,
+            updated_at_ledger: env.ledger().sequence(),
+        };
+        storage::write_cancellation_retention_policy(&env, &policy);
+        storage::extend_instance_ttl(&env);
+        events::publish_cancellation_retention_policy_updated(
+            &env,
+            &admin,
+            previous_retention_ledgers,
+            retention_ledgers,
+        );
+        Ok(())
+    }
+
+    pub fn get_cancellation_evidence_retention_ledgers(env: Env) -> u32 {
+        cancellation_retention_policy(&env).retention_ledgers
+    }
+
+    pub fn set_cancellation_evidence_retention_ledgers(
+        env: Env,
+        retention_ledgers: u32,
+    ) -> Result<(), ContractError> {
+        Self::set_cancellation_evidence_retention_policy(env, retention_ledgers)
+    }
+
+    pub fn get_cancellation_evidence(
+        env: Env,
+        session_id: BytesN<32>,
+    ) -> Result<CancellationEvidence, ContractError> {
+        let session =
+            storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
+        if session.status != SessionStatus::Cancelled {
+            return Err(ContractError::InvalidStateTransition);
+        }
+        let finalized_ledger = session
+            .finalized_ledger
+            .ok_or(ContractError::InvalidStateTransition)?;
+        let policy = cancellation_retention_policy(&env);
+        let retention_expires_at_ledger =
+            Self::retention_expiry(finalized_ledger, policy.retention_ledgers);
+        if env.ledger().sequence() >= retention_expires_at_ledger {
+            return Err(ContractError::EvidenceRetentionExpired);
+        }
+        let digest = ids::terminal_evidence_digest(
+            &env,
+            &session.id,
+            &session.status,
+            finalized_ledger,
+            &session.usage_hash,
+        );
+        Ok(CancellationEvidence {
+            session_id,
+            status: session.status,
+            finalized_ledger,
+            usage_hash: session.usage_hash,
+            digest,
+            retention_expires_at_ledger,
+            evidence_version: TERMINAL_EVIDENCE_VERSION,
+        })
+    }
+
+    pub fn get_settlement_evidence_retention_policy(env: Env) -> EvidenceRetentionPolicy {
+        settlement_retention_policy(&env)
+    }
+
+    pub fn set_settlement_evidence_retention_policy(
+        env: Env,
+        retention_ledgers: u32,
+    ) -> Result<(), ContractError> {
+        let admin = require_admin(&env)?;
+        validation::validate_evidence_retention_policy(retention_ledgers)?;
+        let previous_retention_ledgers = settlement_retention_policy(&env).retention_ledgers;
+        let policy = EvidenceRetentionPolicy {
+            response_version: EVIDENCE_RETENTION_POLICY_RESPONSE_VERSION,
+            retention_ledgers,
+            minimum_retention_ledgers: 1,
+            maximum_retention_ledgers: validation::MAX_EVIDENCE_RETENTION_LEDGERS,
+            updated_at_ledger: env.ledger().sequence(),
+        };
+        storage::write_settlement_retention_policy(&env, &policy);
+        storage::extend_instance_ttl(&env);
+        events::publish_settlement_retention_policy_updated(
+            &env,
+            &admin,
+            previous_retention_ledgers,
+            retention_ledgers,
+        );
+        Ok(())
+    }
+
+    pub fn get_settlement_evidence_retention_ledgers(env: Env) -> u32 {
+        settlement_retention_policy(&env).retention_ledgers
+    }
+
+    pub fn set_settlement_evidence_retention_ledgers(
+        env: Env,
+        retention_ledgers: u32,
+    ) -> Result<(), ContractError> {
+        Self::set_settlement_evidence_retention_policy(env, retention_ledgers)
+    }
+
+    pub fn get_settlement_evidence(
+        env: Env,
+        session_id: BytesN<32>,
+    ) -> Result<SettlementEvidence, ContractError> {
+        let session =
+            storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
+        if session.status != SessionStatus::Settled {
+            return Err(ContractError::InvalidStateTransition);
+        }
+        let usage_hash = session
+            .usage_hash
+            .as_ref()
+            .ok_or(ContractError::InvalidUsageHash)?;
+        let finalized_ledger = session
+            .finalized_ledger
+            .ok_or(ContractError::InvalidStateTransition)?;
+        let policy = settlement_retention_policy(&env);
+        let retention_expires_at_ledger =
+            Self::retention_expiry(finalized_ledger, policy.retention_ledgers);
+        if env.ledger().sequence() >= retention_expires_at_ledger {
+            return Err(ContractError::EvidenceRetentionExpired);
+        }
+        let digest = ids::terminal_evidence_digest(
+            &env,
+            &session.id,
+            &session.status,
+            finalized_ledger,
+            &session.usage_hash,
+        );
+        Ok(SettlementEvidence {
+            session_id,
+            status: session.status,
+            finalized_ledger,
+            usage_hash: usage_hash.clone(),
+            digest,
+            retention_expires_at_ledger,
+            evidence_version: TERMINAL_EVIDENCE_VERSION,
+        })
+    }
+
+    pub fn get_usage_receipt_evidence(
+        env: Env,
+        session_id: BytesN<32>,
+    ) -> Result<UsageReceiptEvidence, ContractError> {
+        let record = storage::read_usage_receipt_record(&env, &session_id)
+            .ok_or(ContractError::UsageReceiptNotFound)?;
+        let session =
+            storage::read_session(&env, &session_id).ok_or(ContractError::SessionNotFound)?;
+        if session.status != SessionStatus::Settled {
+            return Err(ContractError::InvalidStateTransition);
+        }
+        let usage_hash = session.usage_hash.ok_or(ContractError::InvalidUsageHash)?;
+        Ok(UsageReceiptEvidence {
+            session_id,
+            schema_version: record.schema_version,
+            size_bytes: record.size_bytes,
+            receipt_digest: record.receipt_digest,
+            usage_hash,
+            finalized_ledger: record.finalized_ledger,
+            evidence_version: USAGE_RECEIPT_EVIDENCE_VERSION,
+        })
+    }
+
     pub fn check_commitment_collision(
         env: Env,
         buyer: Address,
@@ -2286,7 +2699,8 @@ impl UptoSessionContract {
         let Some(existing_id) = storage::read_idempotency_key(&env, &buyer, &idempotency_key) else {
             return Ok(false);
         };
-        let session = storage::read_session(&env, &existing_id).ok_or(ContractError::SessionNotFound)?;
+        let session =
+            storage::read_session(&env, &existing_id).ok_or(ContractError::SessionNotFound)?;
         if session.seller != seller
             || session.asset != asset
             || session.max_amount != max_amount

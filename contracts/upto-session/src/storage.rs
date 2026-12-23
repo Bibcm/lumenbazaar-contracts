@@ -4,7 +4,7 @@ use crate::{
 };
 use soroban_sdk::{contracttype, Address, BytesN, Env, Vec};
 
-pub const STORAGE_LAYOUT_VERSION: u32 = 3;
+pub const STORAGE_LAYOUT_VERSION: u32 = 4;
 // Every `extend_ttl` in this contract uses these two values: an entry whose remaining TTL is at or
 // below `DEFAULT_TTL_THRESHOLD` ledgers is extended to `TTL_EXTENSION_AMOUNT` ledgers. Key
 // lifetimes, extension responsibility, and missing-state behavior are specified in

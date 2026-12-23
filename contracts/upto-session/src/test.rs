@@ -41,7 +41,7 @@ use super::*;
 use core::sync::atomic::{AtomicU64, Ordering};
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
-    token, Address, BytesN, Env, Event, IntoVal,
+    token, Address, Bytes, BytesN, Env, Event, IntoVal,
 };
 use test_token::{
     adversarial::{AdversarialBehavior, AdversarialTokenContract, AdversarialTokenContractClient},

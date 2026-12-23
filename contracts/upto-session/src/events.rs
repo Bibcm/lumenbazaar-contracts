@@ -655,3 +655,80 @@ pub fn publish_session_expiry_extended(
     }
     .publish(env);
 }
+
+pub fn publish_usage_receipt_size_updated(
+    env: &Env,
+    admin: &Address,
+    previous_max_size_bytes: u32,
+    new_max_size_bytes: u32,
+) {
+    UsageReceiptSizeUpdated {
+        admin: admin.clone(),
+        previous_max_size_bytes,
+        new_max_size_bytes,
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_usage_receipt_schema_registered(
+    env: &Env,
+    schema_version: u32,
+    status: UsageReceiptSchemaStatus,
+    admin: &Address,
+) {
+    UsageReceiptSchemaRegistered {
+        schema_version,
+        status,
+        admin: admin.clone(),
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_cancellation_retention_policy_updated(
+    env: &Env,
+    admin: &Address,
+    previous_retention_ledgers: u32,
+    new_retention_ledgers: u32,
+) {
+    CancellationRetentionPolicyUpdated {
+        admin: admin.clone(),
+        previous_retention_ledgers,
+        new_retention_ledgers,
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_settlement_retention_policy_updated(
+    env: &Env,
+    admin: &Address,
+    previous_retention_ledgers: u32,
+    new_retention_ledgers: u32,
+) {
+    SettlementRetentionPolicyUpdated {
+        admin: admin.clone(),
+        previous_retention_ledgers,
+        new_retention_ledgers,
+        event_version: 1,
+    }
+    .publish(env);
+}
+
+pub fn publish_usage_receipt_recorded(
+    env: &Env,
+    session_id: &BytesN<32>,
+    schema_version: u32,
+    size_bytes: u32,
+    receipt_digest: &BytesN<32>,
+) {
+    UsageReceiptRecorded {
+        session_id: session_id.clone(),
+        schema_version,
+        size_bytes,
+        receipt_digest: receipt_digest.clone(),
+        event_version: 1,
+    }
+    .publish(env);
+}
